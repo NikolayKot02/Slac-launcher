@@ -1,0 +1,98 @@
+# Выпуск релиза кнопкой: Actions → «Make Release» → Run workflow.
+#
+# Перед запуском поднимите версию в src/updater.hpp (#define SLAC_VERSION "…") и запушьте.
+# Workflow собирает лаунчер (тот же build.yml), создаёт тег v<версия> и GitHub Release
+# с установщиком и портативным zip. Кнопка «Обновления» в лаунчере находит именно этот релиз.
+name: Make Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Версия (например v0.2.0). Пусто — взять из src/updater.hpp; если указана, должна совпадать с ней"
+        required: false
+        type: string
+        default: ""
+      description:
+        description: "Описание релиза / что нового (необязательно)"
+        required: false
+        type: string
+        default: ""
+      prerelease:
+        description: "Пре-релиз (бета) — лаунчеры его не увидят как обновление"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  # Проверяем версию до долгой сборки
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Версия и тег
+        id: ver
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          v=$(sed -n 's/^#define SLAC_VERSION "\([^"]*\)".*/\1/p' src/updater.hpp | head -n1)
+          if [ -z "$v" ]; then
+            echo "::error::Не найдена строка #define SLAC_VERSION \"...\" в src/updater.hpp"; exit 1
+          fi
+          want="${INPUT_VERSION#v}"
+          if [ -n "$want" ] && [ "$want" != "$v" ]; then
+            echo "::error::Указана версия $want, а в src/updater.hpp — $v. Поднимите версию в коде и запушьте."; exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/v$v" >/dev/null 2>&1; then
+            echo "::error::Тег v$v уже существует. Поднимите версию в src/updater.hpp."; exit 1
+          fi
+          echo "Версия релиза: $v"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+  # Та же сборка, что и на каждый push: установщик + портативный zip
+  build:
+    needs: check
+    uses: ./.github/workflows/build.yml
+
+  release:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built files
+        uses: actions/download-artifact@v8
+        with:
+          pattern: SlacLauncher-*
+          path: ./release
+          merge-multiple: true
+          skip-decompress: true  # файлы загружены без архивации — берём как есть
+
+      - name: Проверить файлы
+        run: |
+          ls -la ./release
+          ls ./release/*.exe >/dev/null 2>&1 || { echo "::error::Нет установщика (.exe) среди собранных файлов"; exit 1; }
+          ls ./release/*.zip >/dev/null 2>&1 || { echo "::error::Нет портативного архива (.zip) среди собранных файлов"; exit 1; }
+
+      # Тег v<версия> создаётся на том коммите, который собирали
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.check.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: Slac Launcher ${{ needs.check.outputs.version }}
+          body: ${{ inputs.description }}
+          generate_release_notes: true
+          prerelease: ${{ inputs.prerelease }}
+          files: |
+            ./release/*.exe
+            ./release/*.zip

@@ -2,19 +2,23 @@
 # Во вкладке Actions → запуск → Artifacts два файла:
 #   SlacLauncher-Setup-<версия>.exe            — установщик
 #   SlacLauncher-<версия>-portable-win64.zip   — портативная версия (распаковать и запустить)
-# Версия — из src/updater.hpp. Чтобы выпустить релиз: поднимите там версию, запушьте коммит
-# и тег v<версия> (например v0.2.0) — оба файла прикрепятся к GitHub Release.
+# Версия — из src/updater.hpp. Релиз выпускается отдельным workflow «Make Release» (release.yml),
+# он вызывает эту же сборку.
 name: Build
 
 on:
   push:
     branches: ["**"]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:  # кнопка «Run workflow» во вкладке Actions
+  workflow_call:      # вызывается из release.yml
+    outputs:
+      version:
+        description: "Версия лаунчера из src/updater.hpp"
+        value: ${{ jobs.windows.outputs.version }}
 
 permissions:
-  contents: write  # нужно только для публикации релиза по тегу
+  contents: read
 
 env:
   QT_VERSION: "6.12.1"
@@ -25,6 +29,8 @@ env:
 jobs:
   windows:
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -96,7 +102,6 @@ jobs:
           restore-keys: vcpkg-${{ runner.os }}-
 
       # Версия берётся из src/updater.hpp (#define SLAC_VERSION "…") — там же её видит сам лаунчер.
-      # Для тега v1.2.3 проверяем, что версия в коде совпадает с тегом.
       - name: Version
         id: ver
         shell: pwsh
@@ -104,10 +109,6 @@ jobs:
           $m = Select-String -Path src/updater.hpp -Pattern '^#define SLAC_VERSION "([^"]+)"' | Select-Object -First 1
           if (-not $m) { throw 'Не найдена строка #define SLAC_VERSION "..." в src/updater.hpp' }
           $v = $m.Matches[0].Groups[1].Value
-          if ($env:GITHUB_REF -like "refs/tags/v*") {
-            $tag = $env:GITHUB_REF_NAME.Substring(1)
-            if ($tag -ne $v) { throw "Тег v$tag не совпадает с версией $v в src/updater.hpp — поднимите версию в коде" }
-          }
           Write-Host "Версия: $v"
           "version=$v" >> $env:GITHUB_OUTPUT
 
@@ -173,11 +174,3 @@ jobs:
           path: dist/SlacLauncher-${{ steps.ver.outputs.version }}-portable-win64.zip
           archive: false
 
-      - name: Release (только для тегов v*)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            installer/Output/SlacLauncher-Setup-${{ steps.ver.outputs.version }}.exe
-            dist/SlacLauncher-${{ steps.ver.outputs.version }}-portable-win64.zip
-          generate_release_notes: true
