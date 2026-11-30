@@ -32,22 +32,56 @@ jobs:
         with:
           arch: x64
 
-      # install-qt-action сам ставит самый новый Python, а aqtinstall на нём падает —
-      # поэтому ставим проверенный Python 3.12 и запрещаем action менять его
       - name: Python для установщика Qt
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Qt ${{ env.QT_VERSION }}
-        uses: jurplel/install-qt-action@v4
+      - name: Кэш Qt
+        uses: actions/cache@v4
         with:
-          version: ${{ env.QT_VERSION }}
-          host: windows
-          target: desktop
-          arch: win64_msvc2022_64
-          setup-python: false
-          cache: true
+          path: ${{ runner.temp }}\Qt
+          key: qt-${{ runner.os }}-${{ env.QT_VERSION }}-v2
+
+      # Qt ставится через aqtinstall напрямую (а не install-qt-action), чтобы в логе была полная ошибка.
+      # Порядок попыток: нужная версия → она же через свежий aqtinstall с GitHub → Qt 6.8 LTS.
+      - name: Qt
+        id: qt
+        shell: pwsh
+        run: |
+          $out = "$env:RUNNER_TEMP\Qt"
+          function Find-Qt {
+            Get-ChildItem "$out\*\msvc2022_64\bin\windeployqt.exe" -ErrorAction SilentlyContinue |
+              Sort-Object FullName -Descending | Select-Object -First 1
+          }
+          function Install-Qt([string]$ver) {
+            Write-Host "::group::aqt install-qt $ver"
+            python -m aqt install-qt windows desktop $ver win64_msvc2022_64 --outputdir $out 2>&1 | Out-Host
+            $code = $LASTEXITCODE
+            Write-Host "::endgroup::"
+            if ($code -ne 0) { Write-Host "::warning::Qt $ver не установился через aqt (код $code), подробности в группе выше" }
+          }
+
+          $qt = Get-Item "$out\$env:QT_VERSION\msvc2022_64\bin\windeployqt.exe" -ErrorAction SilentlyContinue
+          if (-not $qt) {
+            python -m pip install --quiet --upgrade aqtinstall | Out-Host
+            Install-Qt $env:QT_VERSION
+            $qt = Get-Item "$out\$env:QT_VERSION\msvc2022_64\bin\windeployqt.exe" -ErrorAction SilentlyContinue
+          }
+          if (-not $qt) {
+            python -m pip install --quiet --upgrade "git+https://github.com/miurahr/aqtinstall.git" | Out-Host
+            Install-Qt $env:QT_VERSION
+            $qt = Get-Item "$out\$env:QT_VERSION\msvc2022_64\bin\windeployqt.exe" -ErrorAction SilentlyContinue
+          }
+          if (-not $qt) {
+            Install-Qt "6.8.3"
+            $qt = Find-Qt
+          }
+          if (-not $qt) { throw "Не удалось установить Qt — смотрите группы «aqt install-qt» выше" }
+
+          $dir = $qt.Directory.Parent.FullName  # ...\Qt\<версия>\msvc2022_64
+          Write-Host "Qt: $dir"
+          "dir=$dir" >> $env:GITHUB_OUTPUT
 
       - name: Папка кэша vcpkg
         shell: pwsh
@@ -69,6 +103,7 @@ jobs:
           -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
           "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
           -DVCPKG_TARGET_TRIPLET=x64-windows
+          "-DCMAKE_PREFIX_PATH=${{ steps.qt.outputs.dir }}"
 
       - name: Build
         run: cmake --build build --parallel

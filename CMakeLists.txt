@@ -93,7 +93,8 @@ if(WIN32)
             COMMENT "Deploying Qt runtime dependencies for SlacLauncher"
             VERBATIM
         )
-        # Переводы стандартных диалогов Qt (русский и украинский)
+        # Переводы стандартных диалогов Qt (русский и украинский), если они есть в этой сборке Qt
+        if(EXISTS "${_qt_install_prefix}/translations/qtbase_ru.qm" AND EXISTS "${_qt_install_prefix}/translations/qtbase_uk.qm")
         add_custom_command(TARGET SlacLauncher POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:SlacLauncher>/translations"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -102,6 +103,9 @@ if(WIN32)
                     "$<TARGET_FILE_DIR:SlacLauncher>/translations"
             VERBATIM
         )
+        else()
+            message(WARNING "В Qt нет qtbase_ru.qm / qtbase_uk.qm — стандартные кнопки Qt будут на английском")
+        endif()
     else()
         message(WARNING "windeployqt was not found in ${_qt_install_prefix}/bin. Qt DLLs must be deployed manually.")
     endif()
