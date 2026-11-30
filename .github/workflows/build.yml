@@ -2,7 +2,8 @@
 # Во вкладке Actions → запуск → Artifacts два файла:
 #   SlacLauncher-Setup-<версия>.exe            — установщик
 #   SlacLauncher-<версия>-portable-win64.zip   — портативная версия (распаковать и запустить)
-# Если запушить тег вида v1.0.0, оба файла ещё и прикрепятся к GitHub Release.
+# Версия — из src/updater.hpp. Чтобы выпустить релиз: поднимите там версию, запушьте коммит
+# и тег v<версия> (например v0.2.0) — оба файла прикрепятся к GitHub Release.
 name: Build
 
 on:
@@ -94,7 +95,23 @@ jobs:
           key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}
           restore-keys: vcpkg-${{ runner.os }}-
 
-      # vcpkg уже установлен на раннере (VCPKG_INSTALLATION_ROOT); зависимости берутся из vcpkg.json
+      # Версия берётся из src/updater.hpp (#define SLAC_VERSION "…") — там же её видит сам лаунчер.
+      # Для тега v1.2.3 проверяем, что версия в коде совпадает с тегом.
+      - name: Version
+        id: ver
+        shell: pwsh
+        run: |
+          $m = Select-String -Path src/updater.hpp -Pattern '^#define SLAC_VERSION "([^"]+)"' | Select-Object -First 1
+          if (-not $m) { throw 'Не найдена строка #define SLAC_VERSION "..." в src/updater.hpp' }
+          $v = $m.Matches[0].Groups[1].Value
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            $tag = $env:GITHUB_REF_NAME.Substring(1)
+            if ($tag -ne $v) { throw "Тег v$tag не совпадает с версией $v в src/updater.hpp — поднимите версию в коде" }
+          }
+          Write-Host "Версия: $v"
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      # vcpkg уже установлен на раннере (VCPKG_INSTALLATION_ROOT); зависимости берутся из vcpkg.json.
       - name: Configure
         shell: pwsh
         run: >
@@ -107,14 +124,6 @@ jobs:
 
       - name: Build
         run: cmake --build build --parallel
-
-      # Версия: из тега v1.2.3 -> 1.2.3, иначе 0.1.0-dev.<номер запуска>
-      - name: Version
-        id: ver
-        shell: pwsh
-        run: |
-          $v = if ($env:GITHUB_REF -like "refs/tags/v*") { $env:GITHUB_REF_NAME.Substring(1) } else { "0.1.0-dev.$env:GITHUB_RUN_NUMBER" }
-          "version=$v" >> $env:GITHUB_OUTPUT
 
       # Собираем всё нужное для запуска в одну папку и пакуем в zip (портативная версия)
       - name: Portable zip
@@ -146,7 +155,8 @@ jobs:
             choco install innosetup -y --no-progress | Out-Host
             $iscc = Get-ChildItem "C:\Program Files*\Inno Setup*\ISCC.exe" | Select-Object -First 1
           }
-          & $iscc.FullName "/DAppVersion=${{ steps.ver.outputs.version }}" "/DSourceDir=$PWD\dist\SlacLauncher" installer\SlacLauncher.iss
+          # версию установщик сам берёт из src\updater.hpp
+          & $iscc.FullName "/DSourceDir=$PWD\dist\SlacLauncher" installer\SlacLauncher.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup завершился с ошибкой $LASTEXITCODE" }
           Get-ChildItem installer\Output
 

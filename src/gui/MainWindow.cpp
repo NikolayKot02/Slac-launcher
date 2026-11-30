@@ -32,6 +32,8 @@
 #include "InstanceDialog.h"
 #include "mods.hpp"
 #include "SettingsDialog.h"
+#include "UpdateDialog.h"
+#include "updater.hpp"
 
 namespace {
 
@@ -70,7 +72,7 @@ namespace {
 }  // namespace
 
 MainWindow::MainWindow(Launcher& launcher, QWidget* parent) : QMainWindow(parent), L(launcher) {
-    setWindowTitle("Slac Launcher");
+    setWindowTitle(QStringLiteral("Slac Launcher ") + QString::fromUtf8(kAppVersion));
     resize(1040, 680);
     setMinimumSize(880, 580);
     buildUi();
@@ -128,7 +130,14 @@ void MainWindow::buildUi() {
     top->addWidget(logoImg);
     top->addWidget(makeLabel("SLAC", "logo"));
     top->addWidget(makeLabel("LAUNCHER", "muted"), 0, Qt::AlignBottom);
+    auto* verLabel = makeLabel(QStringLiteral("v") + QString::fromUtf8(kAppVersion), "small");
+    verLabel->setToolTip(T("Версия лаунчера"));
+    top->addSpacing(6);
+    top->addWidget(verLabel, 0, Qt::AlignBottom);
     top->addStretch();
+    updateBtn = new QPushButton(T("Обновления"));
+    updateBtn->setMinimumHeight(44);
+    updateBtn->setToolTip(T("Проверить, есть ли новая версия лаунчера"));
     settingsBtn = new QPushButton(T("Настройки"));
     settingsBtn->setMinimumHeight(44);
     accountBtn = new QPushButton;
@@ -136,6 +145,7 @@ void MainWindow::buildUi() {
     accountBtn->setIconSize(QSize(30, 30));
     accountBtn->setMinimumHeight(44);
     accountBtn->setCursor(Qt::PointingHandCursor);
+    top->addWidget(updateBtn);
     top->addWidget(settingsBtn);
     top->addWidget(accountBtn);
     root->addLayout(top);
@@ -262,6 +272,7 @@ void MainWindow::buildUi() {
     connect(newBtn, &QPushButton::clicked, this, [this] { openCreate(); });
     connect(accountBtn, &QPushButton::clicked, this, [this] { openAccounts(); });
     connect(settingsBtn, &QPushButton::clicked, this, [this] { openSettings(); });
+    connect(updateBtn, &QPushButton::clicked, this, [this] { checkUpdates(); });
     connect(playBtn, &QPushButton::clicked, this, [this] { play(); });
     connect(stopBtn, &QPushButton::clicked, this, [this] { stopGame(); });
     connect(instSettingsBtn, &QPushButton::clicked, this, [this] { openInstanceSettings(); });
@@ -662,4 +673,33 @@ void MainWindow::renameInstance() {
     reload(name);
     statusLabel->setText(T("Сборка переименована: ") + name);
     if (reopenPage >= 0) openInstanceWindow(in, reopenPage);
+}
+
+// Кнопка «Обновления»: смотрим последний релиз на GitHub
+void MainWindow::checkUpdates() {
+    if (checkingUpdates_) return;
+    checkingUpdates_ = true;
+    updateBtn->setEnabled(false);
+    statusLabel->setText(T("Проверяю обновления..."));
+    auto rel = std::make_shared<ReleaseInfo>();
+    runAsync(
+        this, [rel]() { *rel = fetchLatestRelease(kUpdateRepo); },
+        [this, rel](const QString& err) {
+            checkingUpdates_ = false;
+            updateBtn->setEnabled(true);
+            if (!err.isEmpty()) {
+                statusLabel->setText(T("Не удалось проверить обновления"));
+                QMessageBox::warning(this, T("Обновления"), T("Не удалось проверить обновления:\n\n") + err);
+                return;
+            }
+            if (!isNewerVersion(rel->version, kAppVersion)) {
+                statusLabel->setText(T("Обновлений нет"));
+                QMessageBox::information(this, T("Обновления"),
+                                         QString(T("У вас последняя версия лаунчера (%1).")).arg(QString::fromUtf8(kAppVersion)));
+                return;
+            }
+            statusLabel->setText(QString(T("Доступна новая версия %1")).arg(qs(rel->version)));
+            UpdateDialog dlg(*rel, state_ == State::Idle, this);
+            dlg.exec();
+        });
 }

@@ -37,6 +37,7 @@ private:
     void openAccounts();
     void openCreate();
     void openSettings();
+    void checkUpdates();
     void openInstanceSettings(int page = 0);
     void stopGame();
     void openFolder();
@@ -62,6 +63,8 @@ private:
     QPushButton* newBtn = nullptr;
     QPushButton* accountBtn = nullptr;
     QPushButton* settingsBtn = nullptr;
+    QPushButton* updateBtn = nullptr;
+    bool checkingUpdates_ = false;
     QPushButton* playBtn = nullptr;
     QPushButton* stopBtn = nullptr;
     QPushButton* instSettingsBtn = nullptr;

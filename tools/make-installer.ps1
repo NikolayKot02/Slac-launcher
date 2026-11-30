@@ -2,8 +2,8 @@
 # Запуск из папки проекта (PowerShell):   .\tools\make-installer.ps1
 # или из cmd:                             powershell -ExecutionPolicy Bypass -File tools\make-installer.ps1
 # Готовый установщик: installer\Output\SlacLauncher-Setup-<версия>.exe
+# Версия берётся из src\updater.hpp (#define SLAC_VERSION).
 param(
-    [string]$Version = "0.1.0",
     [string]$QtDir = "C:/Qt/6.12.1/msvc2022_64",
     [string]$Vcpkg = "C:/vcpkg"
 )
@@ -44,6 +44,6 @@ Remove-Item "$dist/vc_redist*.exe" -ErrorAction SilentlyContinue
 # Установщик
 $iscc = Get-ChildItem "C:\Program Files*\Inno Setup*\ISCC.exe" | Sort-Object FullName -Descending | Select-Object -First 1
 if (-not $iscc) { throw "Не найден Inno Setup (ISCC.exe). Установите его с jrsoftware.org" }
-& $iscc.FullName "/DAppVersion=$Version" "/DSourceDir=$root\dist\SlacLauncher" installer\SlacLauncher.iss
+& $iscc.FullName "/DSourceDir=$root\dist\SlacLauncher" installer\SlacLauncher.iss
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup завершился с ошибкой" }
 Get-ChildItem installer\Output\*.exe | ForEach-Object { "Готово: $($_.FullName)" }

@@ -25,7 +25,9 @@ add_library(slac_core STATIC
     src/mods.cpp
     src/modrinth.cpp
     src/versions.cpp
+    src/updater.cpp
 )
+# Версия лаунчера и репозиторий для обновлений задаются в src/updater.hpp
 target_include_directories(slac_core PUBLIC src)
 target_link_libraries(slac_core PUBLIC
     CURL::libcurl
@@ -52,6 +54,8 @@ add_executable(SlacLauncher WIN32
     src/gui/JavaDialog.cpp
     src/gui/ModVersionDialog.cpp
     src/gui/ModVersionDialog.h
+    src/gui/UpdateDialog.cpp
+    src/gui/UpdateDialog.h
     src/gui/JavaDialog.h
     src/gui/ModsDialog.cpp
     src/gui/ModsDialog.h

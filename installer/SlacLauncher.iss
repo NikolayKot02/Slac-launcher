@@ -6,15 +6,35 @@
 ; писать рядом с exe нельзя — тогда данные хранятся в %APPDATA%\Slac\Slac Launcher.
 ; При обновлении данные не трогаются, при удалении программы папка data тоже остаётся.
 ;
+; Версия берётся из src\updater.hpp (строка #define SLAC_VERSION "…") — как и у самого лаунчера.
+;
 ; Сборка вручную:
-;   ISCC.exe /DAppVersion=1.0.0 /DSourceDir=<папка с exe и DLL> installer\SlacLauncher.iss
+;   ISCC.exe /DSourceDir=<папка с exe и DLL> installer\SlacLauncher.iss
 ; Готовый файл: installer\Output\SlacLauncher-Setup-<версия>.exe
 
+; ---- версия из src\updater.hpp ----
+#define VerHandle
+#define VerLine
+#define FileVersion ""
+#sub ReadVersionLine
+  #expr VerLine = FileRead(VerHandle)
+  #if Pos('#define SLAC_VERSION "', VerLine) == 1
+    #expr FileVersion = Copy(VerLine, 23, RPos('"', VerLine) - 23)
+  #endif
+#endsub
+#for {VerHandle = FileOpen(AddBackslash(SourcePath) + "..\src\updater.hpp"); VerHandle && !FileEof(VerHandle); 0} ReadVersionLine
+#if VerHandle
+  #expr FileClose(VerHandle)
+#endif
+
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #if FileVersion == ""
+    #error Не удалось прочитать версию из src\updater.hpp (строка #define SLAC_VERSION "...")
+  #endif
+  #define AppVersion FileVersion
 #endif
 #ifndef SourceDir
-  #define SourceDir "..\dist\SlacLauncher"
+  #define SourceDir AddBackslash(SourcePath) + "..\dist\SlacLauncher"
 #endif
 
 #define AppName "Slac Launcher"
