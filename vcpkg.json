@@ -1,0 +1,10 @@
+{
+  "name": "slac-launcher",
+  "version": "0.1.0",
+  "dependencies": [
+    "curl",
+    "libwebp",
+    "nlohmann-json",
+    "openssl"
+  ]
+}

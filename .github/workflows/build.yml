@@ -1,0 +1,93 @@
+# Сборка Slac Launcher для Windows при каждом push (и в pull request).
+# Готовый лаунчер (exe + все нужные DLL) лежит во вкладке Actions → запуск → Artifacts.
+# Если запушить тег вида v1.0.0, архив ещё и прикрепится к GitHub Release.
+name: Build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:  # кнопка «Run workflow» во вкладке Actions
+
+permissions:
+  contents: write  # нужно только для публикации релиза по тегу
+
+env:
+  QT_VERSION: "6.12.1"
+  BUILD_TYPE: Release
+  # Кэш собранных пакетов vcpkg (curl, openssl, libwebp...), чтобы не собирать их каждый раз заново
+  VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg-cache
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Visual Studio (MSVC x64)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Qt ${{ env.QT_VERSION }}
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          cache: true
+
+      - name: Папка кэша vcpkg
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force "$env:VCPKG_DEFAULT_BINARY_CACHE" | Out-Null
+
+      - name: Кэш vcpkg
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-${{ runner.os }}-
+
+      # vcpkg уже установлен на раннере (VCPKG_INSTALLATION_ROOT); зависимости берутся из vcpkg.json
+      - name: Configure
+        shell: pwsh
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}
+          -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+          "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+          -DVCPKG_TARGET_TRIPLET=x64-windows
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      # Собираем всё нужное для запуска в одну папку
+      - name: Package
+        shell: pwsh
+        run: |
+          $dist = "dist/SlacLauncher"
+          New-Item -ItemType Directory -Force $dist | Out-Null
+          Copy-Item build/*.exe, build/*.dll $dist
+          $skip = @("CMakeFiles", "vcpkg_installed", ".cmake", ".qt", "Testing")
+          Get-ChildItem build -Directory |
+            Where-Object { $skip -notcontains $_.Name -and $_.Name -notlike "*_autogen" } |
+            ForEach-Object { Copy-Item $_.FullName -Destination $dist -Recurse }
+          Get-ChildItem $dist | Format-Table Name, Length
+          if (-not (Test-Path "$dist/SlacLauncher.exe")) { throw "SlacLauncher.exe не собрался" }
+          if (-not (Test-Path "$dist/platforms")) { throw "windeployqt не положил Qt-плагины" }
+          Compress-Archive -Path "$dist/*" -DestinationPath "dist/SlacLauncher-windows-x64.zip"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SlacLauncher-windows-x64
+          path: dist/SlacLauncher
+
+      - name: Release (только для тегов v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/SlacLauncher-windows-x64.zip
+          generate_release_notes: true

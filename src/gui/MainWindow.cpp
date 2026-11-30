@@ -1,0 +1,665 @@
+#include "MainWindow.h"
+
+#include <QApplication>
+#include <QCloseEvent>
+#include <QCoreApplication>
+#include <QDesktopServices>
+#include <QIcon>
+#include <QInputDialog>
+#include <QLineEdit>
+#include <QMenu>
+#include <QRegularExpression>
+#include <QPixmap>
+#include <QHBoxLayout>
+#include <QListWidget>
+#include <QMessageBox>
+#include <QPointer>
+#include <QProgressBar>
+#include <QPushButton>
+#include <QStackedWidget>
+#include <QUrl>
+#include <QVBoxLayout>
+#include <algorithm>
+#include <memory>
+
+#include "AccountsDialog.h"
+#include "Async.h"
+#include "Common.h"
+#include "CreateInstanceDialog.h"
+#include "ProgressDialog.h"
+#include "Skins.h"
+#include "GameLog.h"
+#include "InstanceDialog.h"
+#include "mods.hpp"
+#include "SettingsDialog.h"
+
+namespace {
+
+    QString shortSubtitle(const Instance& in) {
+        QString s = qs(in.mcVersion) + QStringLiteral("  •  ") + loaderName(in.loader);
+        if (!in.loaderVersion.empty()) s += " " + qs(in.loaderVersion);
+        return s;
+    }
+
+    // Карточка сборки в списке слева
+    QWidget* makeCard(const Instance& in) {
+        auto* w = new QWidget;
+        w->setAttribute(Qt::WA_TransparentForMouseEvents);  // клики достаются списку
+        auto* h = new QHBoxLayout(w);
+        h->setContentsMargins(10, 8, 10, 8);
+        h->setSpacing(12);
+
+        auto* icon = new QLabel;
+        icon->setPixmap(avatarPixmap(qs(in.name), loaderColor(in.loader), 40));
+        icon->setFixedSize(40, 40);
+        h->addWidget(icon);
+
+        auto* v = new QVBoxLayout;
+        v->setSpacing(1);
+        auto* name = new QLabel(qs(in.name));
+        QFont f = name->font();
+        f.setBold(true);
+        f.setPointSize(11);
+        name->setFont(f);
+        v->addWidget(name);
+        v->addWidget(makeLabel(shortSubtitle(in), "muted"));
+        h->addLayout(v, 1);
+        return w;
+    }
+
+}  // namespace
+
+MainWindow::MainWindow(Launcher& launcher, QWidget* parent) : QMainWindow(parent), L(launcher) {
+    setWindowTitle("Slac Launcher");
+    resize(1040, 680);
+    setMinimumSize(880, 580);
+    buildUi();
+
+    // Прогресс из рабочих потоков -> в поток интерфейса
+    QPointer<MainWindow> self(this);
+    L.onStatus = [self](const std::string& s) {
+        const QString q = qs(s);
+        QMetaObject::invokeMethod(
+            QCoreApplication::instance(),
+            [self, q]() {
+                if (self) self->onStatusMessage(q);
+            },
+            Qt::QueuedConnection);
+        };
+
+    // Проценты загрузки -> окно прогресса (тоже через очередь потока интерфейса)
+    L.onProgress = [self](long long done, long long total, const std::string& stage) {
+        const QString q = qs(stage);
+        QMetaObject::invokeMethod(
+            QCoreApplication::instance(),
+            [self, done, total, q]() {
+                if (self) self->onProgress(done, total, q);
+            },
+            Qt::QueuedConnection);
+        };
+
+    // Вывод игры -> раздел «Консоль» (отдельного окна cmd больше нет)
+    L.onGameOutput = [self](const std::string& inst, const std::string& line) {
+        const QString i = qs(inst), l = qs(line);
+        QMetaObject::invokeMethod(
+            QCoreApplication::instance(), [i, l]() { GameLog::instance().append(i, l); }, Qt::QueuedConnection);
+    };
+    connect(&GameLog::instance(), &GameLog::stopRequested, this, [this](const QString& inst) {
+        if (inst == runningName_) stopGame();
+    });
+
+    reload();
+    refreshAccountChip();
+}
+
+void MainWindow::buildUi() {
+    auto* central = new QWidget;
+    setCentralWidget(central);
+    auto* root = new QVBoxLayout(central);
+    root->setContentsMargins(26, 20, 26, 14);
+    root->setSpacing(16);
+
+    // ---- верхняя панель ----
+    auto* top = new QHBoxLayout;
+    top->setSpacing(10);
+    auto* logoImg = new QLabel;
+    logoImg->setPixmap(QPixmap(":/logo.png").scaled(40, 40, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    logoImg->setFixedSize(40, 40);
+    top->addWidget(logoImg);
+    top->addWidget(makeLabel("SLAC", "logo"));
+    top->addWidget(makeLabel("LAUNCHER", "muted"), 0, Qt::AlignBottom);
+    top->addStretch();
+    settingsBtn = new QPushButton(T("Настройки"));
+    settingsBtn->setMinimumHeight(44);
+    accountBtn = new QPushButton;
+    accountBtn->setProperty("variant", "account");
+    accountBtn->setIconSize(QSize(30, 30));
+    accountBtn->setMinimumHeight(44);
+    accountBtn->setCursor(Qt::PointingHandCursor);
+    top->addWidget(settingsBtn);
+    top->addWidget(accountBtn);
+    root->addLayout(top);
+
+    // ---- центр: список слева, подробности справа ----
+    auto* body = new QHBoxLayout;
+    body->setSpacing(18);
+
+    auto* left = new QVBoxLayout;
+    left->setSpacing(10);
+    left->addWidget(makeLabel(T("Мои сборки"), "h2"));
+    list = new QListWidget;
+    list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    left->addWidget(list, 1);
+    newBtn = new QPushButton(T("+  Новая сборка"));
+    newBtn->setProperty("variant", "primary");
+    newBtn->setMinimumHeight(44);
+    left->addWidget(newBtn);
+    auto* leftWrap = new QWidget;
+    leftWrap->setLayout(left);
+    leftWrap->setFixedWidth(340);
+    body->addWidget(leftWrap);
+
+    stack = new QStackedWidget;
+
+    // страница 0: пусто
+    auto* empty = new QWidget;
+    empty->setObjectName("card");
+    auto* ev = new QVBoxLayout(empty);
+    ev->addStretch();
+    auto* e0 = new QLabel;
+    e0->setPixmap(QPixmap(":/logo.png").scaled(110, 110, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    e0->setAlignment(Qt::AlignCenter);
+    ev->addWidget(e0);
+    ev->addSpacing(10);
+    auto* e1 = makeLabel(T("Здесь пока пусто"), "title");
+    e1->setAlignment(Qt::AlignCenter);
+    auto* e2 = makeLabel(T("Создайте первую сборку кнопкой слева"), "muted");
+    e2->setAlignment(Qt::AlignCenter);
+    ev->addWidget(e1);
+    ev->addWidget(e2);
+    ev->addStretch();
+    stack->addWidget(empty);
+
+    // страница 1: подробности
+    auto* card = new QWidget;
+    card->setObjectName("card");
+    auto* cv = new QVBoxLayout(card);
+    cv->setContentsMargins(30, 28, 30, 26);
+    cv->setSpacing(10);
+    titleLabel = makeLabel("", "title");
+    subLabel = makeLabel("", "muted");
+    cv->addWidget(titleLabel);
+    cv->addWidget(subLabel);
+    auto* chips = new QHBoxLayout;
+    chips->setSpacing(8);
+    ramChip = makeLabel("", "chip");
+    groupChip = makeLabel("", "chip");
+    modsChip = makeLabel("", "chip");
+    chips->addWidget(ramChip);
+    chips->addWidget(modsChip);
+    chips->addWidget(groupChip);
+    chips->addStretch();
+    cv->addSpacing(6);
+    cv->addLayout(chips);
+    cv->addStretch();
+    pathLabel = makeLabel("", "small");
+    pathLabel->setWordWrap(true);
+    cv->addWidget(pathLabel);
+    cv->addSpacing(6);
+
+    playBtn = new QPushButton(T("Играть"));
+    playBtn->setProperty("variant", "primary");
+    playBtn->setMinimumHeight(56);
+    QFont pf = playBtn->font();
+    pf.setPointSize(13);
+    pf.setBold(true);
+    playBtn->setFont(pf);
+    stopBtn = new QPushButton(T("Остановить"));
+    stopBtn->setProperty("variant", "danger");
+    stopBtn->setMinimumHeight(56);
+    stopBtn->setMinimumWidth(170);
+    stopBtn->setFont(pf);
+    stopBtn->setEnabled(false);
+    auto* playRow = new QHBoxLayout;
+    playRow->setSpacing(10);
+    playRow->addWidget(playBtn, 1);
+    playRow->addWidget(stopBtn);
+    cv->addLayout(playRow);
+
+    auto* row = new QHBoxLayout;
+    row->setSpacing(8);
+    instSettingsBtn = new QPushButton(T("Настройки"));
+    instSettingsBtn->setMinimumHeight(40);
+    consoleBtn = new QPushButton(T("Консоль"));
+    consoleBtn->setMinimumHeight(40);
+    folderBtn = new QPushButton(T("Папка"));
+    deleteBtn = new QPushButton(T("Удалить"));
+    deleteBtn->setProperty("variant", "danger");
+    row->addWidget(instSettingsBtn);
+    row->addWidget(consoleBtn);
+    row->addWidget(folderBtn);
+    row->addStretch();
+    row->addWidget(deleteBtn);
+    cv->addLayout(row);
+    stack->addWidget(card);
+
+    body->addWidget(stack, 1);
+    root->addLayout(body, 1);
+
+    // ---- статус ----
+    auto* bottom = new QHBoxLayout;
+    statusLabel = makeLabel(T("Готово"), "small");
+    progress = new QProgressBar;
+    progress->setRange(0, 0);
+    progress->setFixedWidth(220);
+    progress->setTextVisible(false);
+    progress->hide();
+    bottom->addWidget(statusLabel, 1);
+    bottom->addWidget(progress);
+    root->addLayout(bottom);
+
+    // ---- сигналы ----
+    connect(newBtn, &QPushButton::clicked, this, [this] { openCreate(); });
+    connect(accountBtn, &QPushButton::clicked, this, [this] { openAccounts(); });
+    connect(settingsBtn, &QPushButton::clicked, this, [this] { openSettings(); });
+    connect(playBtn, &QPushButton::clicked, this, [this] { play(); });
+    connect(stopBtn, &QPushButton::clicked, this, [this] { stopGame(); });
+    connect(instSettingsBtn, &QPushButton::clicked, this, [this] { openInstanceSettings(); });
+    connect(consoleBtn, &QPushButton::clicked, this, [this] { openInstanceSettings(InstanceDialog::Console); });
+    connect(folderBtn, &QPushButton::clicked, this, [this] { openFolder(); });
+    connect(deleteBtn, &QPushButton::clicked, this, [this] { deleteInstance(); });
+    connect(list, &QListWidget::currentItemChanged, this, [this] { updateDetails(); });
+    connect(list, &QListWidget::itemDoubleClicked, this, [this] { play(); });
+    list->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(list, &QListWidget::customContextMenuRequested, this, [this](const QPoint& p) { showInstanceMenu(p); });
+}
+
+int MainWindow::currentIndex() const {
+    auto* it = list->currentItem();
+    if (!it) return -1;
+    return it->data(Qt::UserRole).toInt();
+}
+
+void MainWindow::reload(const QString& select) {
+    instances = L.listInstances();
+    std::sort(instances.begin(), instances.end(), [](const Instance& a, const Instance& b) {
+        const int g = qs(a.group).compare(qs(b.group), Qt::CaseInsensitive);
+        if (g != 0) return g < 0;
+        return qs(a.name).compare(qs(b.name), Qt::CaseInsensitive) < 0;
+        });
+
+    list->blockSignals(true);
+    list->clear();
+    QString lastGroup;
+    int selectRow = -1, firstRow = -1;
+    for (size_t i = 0; i < instances.size(); i++) {
+        const Instance& in = instances[i];
+        const QString g = qs(in.group);
+        if (!g.isEmpty() && g != lastGroup) {
+            auto* h = new QListWidgetItem(g.toUpper(), list);
+            h->setFlags(Qt::NoItemFlags);
+            h->setData(Qt::UserRole, -1);
+            h->setForeground(QColor("#7d879c"));
+            QFont f = h->font();
+            f.setBold(true);
+            f.setPointSize(8);
+            h->setFont(f);
+            h->setSizeHint(QSize(0, 30));
+        }
+        lastGroup = g;
+        auto* item = new QListWidgetItem(list);
+        item->setData(Qt::UserRole, static_cast<int>(i));
+        item->setSizeHint(QSize(0, 62));
+        list->setItemWidget(item, makeCard(in));
+        if (firstRow < 0) firstRow = list->row(item);
+        if (!select.isEmpty() && qs(in.name) == select) selectRow = list->row(item);
+    }
+    list->blockSignals(false);
+
+    if (selectRow >= 0) list->setCurrentRow(selectRow);
+    else if (firstRow >= 0) list->setCurrentRow(firstRow);
+    updateDetails();
+}
+
+void MainWindow::updateDetails() {
+    const int idx = currentIndex();
+    if (idx < 0 || idx >= static_cast<int>(instances.size())) {
+        stack->setCurrentIndex(0);
+        return;
+    }
+    const Instance& in = instances[static_cast<size_t>(idx)];
+    stack->setCurrentIndex(1);
+    titleLabel->setText(qs(in.name));
+    QString sub = "Minecraft " + qs(in.mcVersion) + QStringLiteral("  •  ") + loaderName(in.loader);
+    if (!in.loaderVersion.empty()) sub += " " + qs(in.loaderVersion);
+    subLabel->setText(sub);
+    ramChip->setText(QString(T("ОЗУ: %1 МБ")).arg(in.memoryMb));
+    groupChip->setVisible(!in.group.empty());
+    groupChip->setText(T("Группа: ") + qs(in.group));
+    pathLabel->setText(qpath(in.dir));
+    const size_t mods = scanInstalled(in, ContentType::Mod).size();
+    modsChip->setVisible(in.loader != "vanilla");
+    modsChip->setText(QString(T("Модов: %1")).arg(mods));
+}
+
+void MainWindow::refreshAccountChip() {
+    const int ai = selectedAccountIndex(L);
+    if (ai < 0 || ai >= static_cast<int>(L.accounts.accounts.size())) {
+        accountBtn->setIcon(QIcon(avatarPixmap("+", QColor("#5b6eff"), 30)));
+        accountBtn->setText(T("  Добавить аккаунт"));
+        return;
+    }
+    const Account& a = L.accounts.accounts[static_cast<size_t>(ai)];
+    accountBtn->setIcon(QIcon(accountAvatar(L, a, 30)));
+    QPointer<MainWindow> self(this);
+    ensureSkins(L, this, [self] {
+        if (self) self->refreshAccountChip();
+        });
+    accountBtn->setText("  " + qs(a.username) + QStringLiteral("   •   ") + accountTypeLabel(a.type));
+}
+
+void MainWindow::setState(State s, const QString& text) {
+    state_ = s;
+    const bool idle = s == State::Idle, prep = s == State::Preparing, run = s == State::Running;
+    list->setEnabled(!prep);
+    newBtn->setEnabled(!prep);
+    accountBtn->setEnabled(!prep);
+    settingsBtn->setEnabled(!prep);
+    instSettingsBtn->setEnabled(!prep);
+    stopBtn->setEnabled(prep || run);
+    stopBtn->setText(prep ? T("Отменить") : T("Остановить"));
+    folderBtn->setEnabled(!prep);
+    deleteBtn->setEnabled(idle);
+    playBtn->setEnabled(idle);
+    playBtn->setText(run ? T("Игра запущена") : prep ? T("Подготовка...") : T("Играть"));
+    progress->setVisible(prep);
+    updateDetails();
+    if (!text.isEmpty()) statusLabel->setText(text);
+}
+
+void MainWindow::onStatusMessage(const QString& s) {
+    if (s.startsWith(T("Запуск игры"))) {
+        setState(State::Running, T("Игра запущена"));
+        GameLog::instance().setRunning(runningName_, true);
+        return;
+    }
+    statusLabel->setText(s);
+}
+
+void MainWindow::onProgress(long long done, long long total, const QString& stage) {
+    if (total <= 0) {  // загрузка закончилась (или качать было нечего)
+        if (progressDlg_) {
+            progressDlg_->hide();  // hide, а не close: close считался бы «отменой»
+            progressDlg_->deleteLater();
+        }
+        return;
+    }
+    if (!progressDlg_) {
+        // родитель — верхнее модальное окно (например «Новая сборка»), чтобы окно было поверх него
+        QWidget* parent = QApplication::activeModalWidget();
+        progressDlg_ = new ProgressDialog(parent ? parent : this);
+        connect(progressDlg_, &ProgressDialog::cancelRequested, this, [this] { L.cancelDownload(); });
+        progressDlg_->show();
+    }
+    progressDlg_->setProgress(done, total, stage);
+}
+
+void MainWindow::openAccounts() {
+    AccountsDialog dlg(L, this);
+    dlg.exec();
+    refreshAccountChip();
+}
+
+void MainWindow::openCreate() {
+    CreateInstanceDialog dlg(L, this);
+    if (dlg.exec() == QDialog::Accepted) {
+        reload(dlg.createdName());
+        statusLabel->setText(T("Сборка создана: ") + dlg.createdName());
+    }
+}
+
+void MainWindow::openSettings() {
+    SettingsDialog dlg(L, this);
+    if (dlg.exec() == QDialog::Accepted && dlg.languageChanged()) retranslate();
+}
+
+// Язык уже переключён (setLanguage) — пересобираем интерфейс заново, без перезапуска.
+// Состояние (выбранная сборка, запущенная игра, консоль) сохраняется.
+void MainWindow::retranslate() {
+    const int idx = currentIndex();
+    const QString keep = idx >= 0 ? qs(instances[static_cast<size_t>(idx)].name) : QString();
+    const QString status = state_ == State::Idle ? T("Готово") : statusLabel->text();
+
+    buildUi();  // setCentralWidget удаляет старые виджеты
+    reload(keep);
+    refreshAccountChip();
+    setState(state_, status);
+
+    // Открытые окна сборок открываем заново на той же странице.
+    // Окно, в котором сейчас открыт диалог (каталог модов, выбор Java), не трогаем —
+    // оно переведётся, когда его откроют снова.
+    instWindows_.removeAll(nullptr);
+    const auto windows = instWindows_;
+    for (const auto& w : windows) {
+        bool busy = false;
+        for (auto* d : w->findChildren<QDialog*>())
+            if (d->isVisible()) busy = true;
+        if (busy) continue;
+        const fs::path dir = w->instanceDir();
+        const int page = w->currentPage();
+        const QRect geo = w->geometry();
+        const bool wasMax = w->isMaximized();
+        instWindows_.removeAll(w);
+        w->close();  // WA_DeleteOnClose; сохраняет изменения и сообщает changed
+        for (const auto& in : instances)
+            if (in.dir == dir) {
+                openInstanceWindow(in, page);
+                if (auto* nw = findInstanceWindow(dir)) {
+                    nw->setGeometry(geo);
+                    if (wasMax) nw->showMaximized();
+                }
+                break;
+            }
+    }
+}
+
+void MainWindow::openInstanceSettings(int page) {
+    const int idx = currentIndex();
+    if (idx < 0) return;
+    openInstanceWindow(instances[static_cast<size_t>(idx)], page);
+}
+
+InstanceDialog* MainWindow::findInstanceWindow(const fs::path& dir) {
+    instWindows_.removeAll(nullptr);
+    for (auto& w : instWindows_)
+        if (w && w->instanceDir() == dir) return w;
+    return nullptr;
+}
+
+// Окно сборки — отдельное, немодальное: главное окно остаётся доступным.
+// Для каждой сборки открывается не больше одного окна.
+void MainWindow::openInstanceWindow(const Instance& in, int page) {
+    if (auto* w = findInstanceWindow(in.dir)) {
+        w->showPage(page);
+        if (w->isMinimized()) w->showNormal();
+        w->raise();
+        w->activateWindow();
+        return;
+    }
+    auto* w = new InstanceDialog(L, in, nullptr, page);
+    w->setWindowIcon(windowIcon());
+    instWindows_ << w;
+    connect(w, &InstanceDialog::changed, this, [this](const QString& oldName, const QString& newName) {
+        if (state_ == State::Preparing) return;  // список сейчас заблокирован, обновим позже
+        const int idx = currentIndex();
+        QString keep = idx >= 0 ? qs(instances[static_cast<size_t>(idx)].name) : QString();
+        if (keep == oldName) keep = newName;
+        if (runningName_ == oldName) runningName_ = newName;
+        reload(keep);
+    });
+    w->show();
+}
+
+void MainWindow::closeEvent(QCloseEvent* e) {
+    for (auto& w : instWindows_)
+        if (w) w->close();
+    QMainWindow::closeEvent(e);
+}
+
+void MainWindow::stopGame() {
+    if (state_ == State::Preparing) {
+        L.cancelDownload();
+        statusLabel->setText(T("Отменяю..."));
+    } else if (state_ == State::Running) {
+        stopRequested_ = true;
+        L.stopGame();
+        statusLabel->setText(T("Останавливаю игру..."));
+    }
+}
+
+void MainWindow::openFolder() {
+    const int idx = currentIndex();
+    if (idx < 0) return;
+    const Instance& in = instances[static_cast<size_t>(idx)];
+    fs::create_directories(in.gameDir());
+    QDesktopServices::openUrl(QUrl::fromLocalFile(qpath(in.gameDir())));
+}
+
+void MainWindow::deleteInstance() {
+    const int idx = currentIndex();
+    if (idx < 0) return;
+    const Instance in = instances[static_cast<size_t>(idx)];
+    const auto answer = QMessageBox::question(
+        this, T("Удалить сборку"),
+        T("Удалить «") + qs(in.name) + T("» вместе с мирами, модами и настройками?\nЭто нельзя отменить."),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if (answer != QMessageBox::Yes) return;
+    if (auto* w = findInstanceWindow(in.dir)) w->close();  // окно удаляемой сборки
+    std::error_code ec;
+    fs::remove_all(in.dir, ec);
+    if (ec) {
+        QMessageBox::critical(this, "Slac Launcher", qs(ec.message()));
+        return;
+    }
+    reload();
+    statusLabel->setText(T("Сборка удалена"));
+}
+
+void MainWindow::play() {
+    const int idx = currentIndex();
+    if (idx < 0 || state_ != State::Idle) return;
+
+    if (L.accounts.accounts.empty()) {
+        QMessageBox::information(this, "Slac Launcher", T("Сначала добавьте аккаунт."));
+        openAccounts();
+        if (L.accounts.accounts.empty()) return;
+    }
+    const int ai = selectedAccountIndex(L);
+    if (ai < 0) return;
+
+    const Instance inst = instances[static_cast<size_t>(idx)];
+    auto acc = std::make_shared<Account>(L.accounts.accounts[static_cast<size_t>(ai)]);
+    auto refreshed = std::make_shared<bool>(false);
+    auto exitCode = std::make_shared<int>(0);
+
+    stopRequested_ = false;
+    runningName_ = qs(inst.name);
+    GameLog::instance().clear(runningName_);
+    setState(State::Preparing, T("Подготовка..."));
+    if (inst.openConsole) openInstanceWindow(inst, InstanceDialog::Console);  // раздел «Консоль»
+    runAsync(
+        this,
+        [this, inst, acc, refreshed, exitCode]() {
+            refreshAccount(*acc, L.msClientId());
+            *refreshed = true;
+            *exitCode = L.play(inst, *acc);
+        },
+        [this, ai, acc, refreshed, exitCode](const QString& err) {
+            GameLog::instance().setRunning(runningName_, false);
+            if (*refreshed && ai < static_cast<int>(L.accounts.accounts.size())) {
+                L.accounts.accounts[static_cast<size_t>(ai)] = *acc;  // свежие токены
+                L.accounts.save();
+            }
+            setState(State::Idle);
+            if (err == QString::fromUtf8(kCancelled)) {
+                statusLabel->setText(T("Загрузка отменена"));
+            }
+            else if (!err.isEmpty()) {
+                statusLabel->setText(T("Ошибка запуска"));
+                QMessageBox::critical(this, "Slac Launcher", err);
+            }
+            else if (stopRequested_) {
+                statusLabel->setText(T("Игра остановлена"));
+            }
+            else {
+                statusLabel->setText(T("Игра завершилась (код ") + QString::number(*exitCode) + ")");
+            }
+        });
+}
+// Правый клик по сборке в списке
+void MainWindow::showInstanceMenu(const QPoint& pos) {
+    QListWidgetItem* it = list->itemAt(pos);
+    if (!it || it->data(Qt::UserRole).toInt() < 0) return;  // заголовок группы
+    list->setCurrentItem(it);
+    const int idx = currentIndex();
+    if (idx < 0) return;
+    const Instance& in = instances[static_cast<size_t>(idx)];
+    const bool busyThis = state_ != State::Idle && runningName_ == qs(in.name);
+
+    QMenu menu(this);
+    QAction* playA = menu.addAction(T("Играть"));
+    playA->setEnabled(state_ == State::Idle);
+    QAction* settingsA = menu.addAction(T("Настройки"));
+    QAction* folderA = menu.addAction(T("Папка"));
+    menu.addSeparator();
+    QAction* renameA = menu.addAction(T("Переименовать..."));
+    renameA->setEnabled(!busyThis && state_ != State::Preparing);
+    QAction* deleteA = menu.addAction(T("Удалить"));
+    deleteA->setEnabled(state_ == State::Idle);
+
+    QAction* chosen = menu.exec(list->viewport()->mapToGlobal(pos));
+    if (chosen == playA) play();
+    else if (chosen == settingsA) openInstanceSettings();
+    else if (chosen == folderA) openFolder();
+    else if (chosen == renameA) renameInstance();
+    else if (chosen == deleteA) deleteInstance();
+}
+
+void MainWindow::renameInstance() {
+    const int idx = currentIndex();
+    if (idx < 0) return;
+    Instance in = instances[static_cast<size_t>(idx)];
+    if (state_ != State::Idle && runningName_ == qs(in.name)) {
+        QMessageBox::warning(this, T("Переименовать"), T("Сначала закройте игру."));
+        return;
+    }
+    bool ok = false;
+    const QString name = QInputDialog::getText(this, T("Переименовать"), T("Новое название сборки:"), QLineEdit::Normal,
+                                               qs(in.name), &ok)
+                             .trimmed();
+    if (!ok || name.isEmpty() || name == qs(in.name)) return;
+    if (name.contains(QRegularExpression("[\\\\/:*?\"<>|]")) || name.endsWith('.')) {
+        QMessageBox::warning(this, T("Переименовать"),
+                             T("Название не должно быть пустым и содержать символы  \\ / : * ? \" < > |"));
+        return;
+    }
+    // окно сборки держит старый путь — закрываем его, после переименования откроем снова
+    int reopenPage = -1;
+    if (auto* w = findInstanceWindow(in.dir)) {
+        reopenPage = w->currentPage();
+        instWindows_.removeAll(w);
+        w->close();
+    }
+    const QString oldName = qs(in.name);
+    in.name = ss(name);
+    try {
+        L.updateInstance(in);  // переименует и папку
+    } catch (const std::exception& e) {
+        QMessageBox::critical(this, T("Переименовать"), qs(e.what()));
+        reload(oldName);
+        return;
+    }
+    reload(name);
+    statusLabel->setText(T("Сборка переименована: ") + name);
+    if (reopenPage >= 0) openInstanceWindow(in, reopenPage);
+}
