@@ -8,7 +8,7 @@
 // и сборка на GitHub Actions. Чтобы выпустить обновление: поднимите версию, закоммитьте
 // и запушьте тег v<версия> (например v0.2.0).
 // Формат строки ниже не меняйте — установщик и сборка ищут её как есть.
-#define SLAC_VERSION "0.1.0"
+#define SLAC_VERSION "1.0.0"
 
 // Репозиторий GitHub с релизами: ссылка или «владелец/имя»
 #define SLAC_GITHUB_REPO "https://github.com/NikolayKot02/Slac-launcher"
