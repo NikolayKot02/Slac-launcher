@@ -14,20 +14,13 @@
 #include "Common.h"
 #include "JavaDialog.h"
 #include "QtTranslation.h"
+#include "translations.hpp"
 
-namespace {
-// Доступные языки. Названия — на самих языках, чтобы свой можно было найти при любом текущем.
-struct Lang { const char* code; const char* name; };
-const Lang kLanguages[] = {
-    {"ru", "Русский"},
-    {"en", "English"},
-    {"uk", "Українська"},
-};
-}  // namespace
-
-QString SettingsDialog::languageName(const QString& code) {
-    for (const auto& l : kLanguages)
-        if (code == l.code) return QString::fromUtf8(l.name);
+// Доступные языки: встроенные + из репозитория переводов (скачанный languages.json).
+// Названия — на самих языках, чтобы свой можно было найти при любом текущем.
+QString SettingsDialog::languageName(const QString& code) const {
+    for (const auto& l : availableLanguages(L.root / "translations"))
+        if (code == qs(l.code)) return qs(l.name);
     return code;
 }
 
@@ -40,11 +33,11 @@ void SettingsDialog::pickLanguage() {
     v->setContentsMargins(20, 18, 20, 16);
     v->addWidget(makeLabel(T("Выберите язык"), "h2"));
     auto* list = new QListWidget;
-    for (const auto& l : kLanguages) {
-        auto* it = new QListWidgetItem(QString::fromUtf8(l.name), list);
-        it->setData(Qt::UserRole, QString::fromUtf8(l.code));
+    for (const auto& l : availableLanguages(L.root / "translations")) {
+        auto* it = new QListWidgetItem(qs(l.name), list);
+        it->setData(Qt::UserRole, qs(l.code));
         it->setSizeHint(QSize(0, 40));
-        if (lang_ == l.code) list->setCurrentItem(it);
+        if (lang_ == qs(l.code)) list->setCurrentItem(it);
     }
     v->addWidget(list);
     auto* bb = new QDialogButtonBox;
@@ -168,6 +161,7 @@ void SettingsDialog::save() {
     L.saveConfig();
     if (languageChanged_) {  // язык меняется сразу, окна пересоберёт MainWindow
         setLanguage(lang);
+        applyCachedTranslation(L.root / "translations");  // перевод нового языка из репозитория переводов
         applyQtTranslation(qs(lang));
     }
     accept();

@@ -89,7 +89,7 @@ bool isNewerVersion(const std::string& a, const std::string& b) {
 }
 
 // "https://github.com/owner/name(.git)(/)" или "owner/name" -> "owner/name"
-static std::string normalizeRepo(std::string r) {
+std::string normalizeGithubRepo(std::string r) {
     for (const char* p : {"https://", "http://"})
         if (r.rfind(p, 0) == 0) r.erase(0, std::string(p).size());
     if (r.rfind("www.", 0) == 0) r.erase(0, 4);
@@ -100,7 +100,7 @@ static std::string normalizeRepo(std::string r) {
 }
 
 ReleaseInfo fetchLatestRelease(const std::string& repoIn) {
-    const std::string repo = normalizeRepo(repoIn);
+    const std::string repo = normalizeGithubRepo(repoIn);
     if (repo.empty()) throw std::runtime_error(tl("Репозиторий для обновлений не задан в этой сборке лаунчера."));
     const auto r = httpGet("https://api.github.com/repos/" + repo + "/releases/latest",
                            {"Accept: application/vnd.github+json", "X-GitHub-Api-Version: 2022-11-28"});

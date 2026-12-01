@@ -64,6 +64,7 @@ jobs:
   build:
     needs: check
     uses: ./.github/workflows/build.yml
+    secrets: inherit  # передать секрет CURSEFORGE_API_KEY в сборку
 
   release:
     needs: [check, build]

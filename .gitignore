@@ -1,5 +1,7 @@
 .vs/
 .idea/
+.build/
+.run/
 out/
 build/
 dist/

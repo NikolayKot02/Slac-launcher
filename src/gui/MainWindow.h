@@ -17,6 +17,7 @@ class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
     explicit MainWindow(Launcher& launcher, QWidget* parent = nullptr);
+    void retranslate();  // пересобрать окна на новом языке
 
 protected:
     void closeEvent(QCloseEvent* e) override;
@@ -25,7 +26,6 @@ private:
     enum class State { Idle, Preparing, Running };
 
     void buildUi();
-    void retranslate();  // пересобрать окна на новом языке
     void reload(const QString& select = QString());
     int currentIndex() const;
     void updateDetails();

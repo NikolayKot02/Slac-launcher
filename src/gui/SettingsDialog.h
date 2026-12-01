@@ -24,6 +24,6 @@ private:
     QString lang_;  // выбранный язык (ещё не сохранён)
     QLabel* langLabel_ = nullptr;
     void pickLanguage();
-    static QString languageName(const QString& code);
+    QString languageName(const QString& code) const;
     bool languageChanged_ = false;
 };

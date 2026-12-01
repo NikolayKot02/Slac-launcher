@@ -8,13 +8,23 @@
 // и сборка на GitHub Actions. Чтобы выпустить обновление: поднимите версию, закоммитьте
 // и запушьте тег v<версия> (например v0.2.0).
 // Формат строки ниже не меняйте — установщик и сборка ищут её как есть.
-#define SLAC_VERSION "1.0.0"
+#define SLAC_VERSION "1.3.0"
 
 // Репозиторий GitHub с релизами: ссылка или «владелец/имя»
-#define SLAC_GITHUB_REPO "https://github.com/NikolayKot02/Slac-launcher"
+#define SLAC_GITHUB_REPO "https://github.com/Slac-launcher/Slac-launcher"
+
+// Репозиторий GitHub с переводами лаунчера (ссылка или «владелец/имя») и его ветка.
+// Пусто — только встроенные переводы. Устройство репозитория — в translations.hpp.
+#define SLAC_TRANSLATIONS_REPO "https://github.com/Slac-launcher/Slac-translation" 
+#define SLAC_TRANSLATIONS_BRANCH "main"
 
 inline constexpr const char* kAppVersion = SLAC_VERSION;
 inline constexpr const char* kUpdateRepo = SLAC_GITHUB_REPO;
+inline constexpr const char* kTranslationsRepo = SLAC_TRANSLATIONS_REPO;
+inline constexpr const char* kTranslationsBranch = SLAC_TRANSLATIONS_BRANCH;
+
+// "https://github.com/owner/name(.git)(/)" или "owner/name" -> "owner/name"
+std::string normalizeGithubRepo(std::string repo);
 
 struct ReleaseInfo {
     std::string tag;          // v1.2.0

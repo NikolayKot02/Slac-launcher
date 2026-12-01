@@ -115,6 +115,10 @@ jobs:
       # vcpkg уже установлен на раннере (VCPKG_INSTALLATION_ROOT); зависимости берутся из vcpkg.json.
       - name: Configure
         shell: pwsh
+        env:
+          # API-ключ CurseForge из секрета репозитория (Settings → Secrets → Actions → CURSEFORGE_API_KEY).
+          # Нет секрета — лаунчер соберётся без встроенного ключа.
+          SLAC_CURSEFORGE_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
         run: >
           cmake -S . -B build -G Ninja
           -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}

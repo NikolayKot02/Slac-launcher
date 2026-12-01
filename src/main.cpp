@@ -3,6 +3,7 @@
 
 #include "launcher.hpp"
 #include "modrinth.hpp"
+#include "translations.hpp"
 
 #ifdef _WIN32
 #define NOMINMAX
@@ -26,6 +27,9 @@ static void usage() {
   SlacLauncher mod search <сборка> <запрос>
   SlacLauncher mod add <сборка> <slug мода>
 
+  SlacLauncher translations export <папка>   — файлы для репозитория переводов
+  SlacLauncher translations update <папка>   — дописать новые ключи в файлы репозитория переводов
+
 Данные хранятся в папке ./data (или в $LAUNCHER_HOME).
 Настройки (путь к Java, память, msClientId): data/config.json
 )";
@@ -48,6 +52,33 @@ int main(int argc, char** argv) {
     if (a.empty()) {
         usage();
         return 0;
+    }
+
+    // Выгрузка встроенных переводов в файлы для репозитория переводов
+    if (a[0] == "translations" && a.size() >= 3 && a[1] == "export") {
+        try {
+            exportTranslations(fs::u8path(a[2]));
+            std::cout << "OK: " << a[2] << "\n";
+            return 0;
+        } catch (const std::exception& e) {
+            std::cerr << e.what() << "\n";
+            return 1;
+        }
+    }
+    // Дописать новые ключи в существующую папку репозитория переводов
+    if (a[0] == "translations" && a.size() >= 3 && a[1] == "update") {
+        try {
+            for (const auto& u : updateTranslationFiles(fs::u8path(a[2]))) {
+                std::cout << u.file << ": +" << u.added.size() << " new";
+                if (!u.obsolete.empty()) std::cout << ", " << u.obsolete.size() << " no longer used";
+                std::cout << "\n";
+                for (const auto& k : u.added) std::cout << "    + " << k << "\n";
+            }
+            return 0;
+        } catch (const std::exception& e) {
+            std::cerr << e.what() << "\n";
+            return 1;
+        }
     }
 
     try {

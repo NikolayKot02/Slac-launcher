@@ -32,6 +32,7 @@
 #include "GameLog.h"
 #include "ImageUtil.h"
 #include "JavaDialog.h"
+#include "ConfigPage.h"
 #include "ModVersionDialog.h"
 #include "ModsDialog.h"
 #include "mods.hpp"
@@ -57,6 +58,85 @@ QString sizeText(long long b) {
     if (b >= 1024 * 1024) return QString::number(b / 1048576.0, 'f', 1) + T(" МБ");
     if (b >= 1024) return QString::number(b / 1024.0, 'f', 0) + T(" КБ");
     return QString::number(b) + T(" Б");
+}
+
+// Окно выбора обновлений: список модов с новыми версиями, у каждого галочка.
+// Возвращает false, если нажали «Отмена». У снятых галочкой обновление убирается (hasUpdate() == false).
+bool chooseUpdates(QWidget* parent, std::vector<InstalledItem>& items, const QString& note) {
+    QDialog dlg(parent);
+    dlg.setWindowTitle(T("Обновления"));
+    dlg.setWindowModality(Qt::WindowModal);
+    dlg.resize(640, 520);
+    auto* v = new QVBoxLayout(&dlg);
+    v->setContentsMargins(22, 18, 22, 16);
+    v->setSpacing(8);
+
+    int total = 0;
+    for (auto& it : items)
+        if (it.hasUpdate()) total++;
+    v->addWidget(makeLabel(QString(T("Найдено обновлений: %1")).arg(total), "h2"));
+    v->addWidget(makeLabel(T("Отметьте, что обновить:"), "muted"));
+
+    auto* list = new QListWidget;
+    list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    for (size_t i = 0; i < items.size(); i++) {
+        const InstalledItem& it = items[i];
+        if (!it.hasUpdate()) continue;
+        const QString from = it.version.empty() ? qs(it.baseName()) : qs(it.version);
+        auto* li = new QListWidgetItem(QString("%1\n%2  →  %3").arg(qs(it.displayTitle()), from, qs(it.newVersion)), list);
+        li->setFlags(li->flags() | Qt::ItemIsUserCheckable);
+        li->setCheckState(Qt::Checked);
+        li->setData(Qt::UserRole, static_cast<int>(i));
+        li->setSizeHint(QSize(0, 48));
+        li->setToolTip(qs(it.fileName) + QStringLiteral("  →  ") + qs(it.newFileName));
+    }
+    v->addWidget(list, 1);
+    if (!note.isEmpty()) {
+        auto* n = makeLabel(note.trimmed(), "small");
+        n->setWordWrap(true);
+        v->addWidget(n);
+    }
+
+    auto* buttons = new QHBoxLayout;
+    auto* all = new QPushButton(T("Выбрать все"));
+    auto* none = new QPushButton(T("Снять все"));
+    auto* cancel = new QPushButton(T("Отмена"));
+    auto* ok = new QPushButton;
+    ok->setProperty("variant", "primary");
+    ok->setMinimumWidth(200);
+    buttons->addWidget(all);
+    buttons->addWidget(none);
+    buttons->addStretch();
+    buttons->addWidget(cancel);
+    buttons->addWidget(ok);
+    v->addLayout(buttons);
+
+    auto refresh = [list, ok] {
+        int n = 0;
+        for (int r = 0; r < list->count(); r++)
+            if (list->item(r)->checkState() == Qt::Checked) n++;
+        ok->setText(QString(T("Обновить выбранные (%1)")).arg(n));
+        ok->setEnabled(n > 0);
+    };
+    auto setAll = [list](bool on) {
+        for (int r = 0; r < list->count(); r++) list->item(r)->setCheckState(on ? Qt::Checked : Qt::Unchecked);
+    };
+    QObject::connect(list, &QListWidget::itemChanged, &dlg, [refresh] { refresh(); });
+    QObject::connect(all, &QPushButton::clicked, &dlg, [setAll] { setAll(true); });
+    QObject::connect(none, &QPushButton::clicked, &dlg, [setAll] { setAll(false); });
+    QObject::connect(cancel, &QPushButton::clicked, &dlg, &QDialog::reject);
+    QObject::connect(ok, &QPushButton::clicked, &dlg, &QDialog::accept);
+    refresh();
+
+    if (dlg.exec() != QDialog::Accepted) return false;
+    for (int r = 0; r < list->count(); r++) {
+        if (list->item(r)->checkState() == Qt::Checked) continue;
+        InstalledItem& it = items[static_cast<size_t>(list->item(r)->data(Qt::UserRole).toInt())];
+        it.newFileName.clear();  // не обновлять
+        it.newUrl.clear();
+        it.newVersion.clear();
+    }
+    return true;
 }
 
 // ---------------- страница «Моды / Ресурспаки / Шейдеры» ----------------
@@ -511,18 +591,9 @@ private:
                     QMessageBox::information(this, T("Обновления"), T("Новых версий нет.") + unknownNote);
                     return;
                 }
-                QStringList lines;
-                for (auto& it : items_)
-                    if (it.hasUpdate())
-                        lines << QString("%1:  %2  →  %3")
-                                     .arg(qs(it.displayTitle()), it.version.empty() ? qs(it.baseName()) : qs(it.version),
-                                          qs(it.newVersion));
-                const QString shown = lines.size() > 15 ? lines.mid(0, 15).join("\n") + QString(T("\n... и ещё %1")).arg(lines.size() - 15)
-                                                        : lines.join("\n");
-                if (QMessageBox::question(this, T("Обновления"),
-                                          QString(T("Найдено обновлений: %1\n\n%2\n\nОбновить?")).arg(*found).arg(shown),
-                                          QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes) == QMessageBox::Yes)
-                    applyUpdates();
+                // окно со списком: галочками выбираем, что обновлять
+                if (chooseUpdates(this, items_, unknownNote)) applyUpdates();
+                else render();
             });
     }
 
@@ -737,7 +808,7 @@ InstanceDialog::InstanceDialog(Launcher& launcher, const Instance& instance, QWi
     nav_ = new QListWidget;
     nav_->setObjectName("nav");
     nav_->setFixedWidth(200);
-    for (const QString& s : {T("Настройки сборки"), T("Версия"), T("Моды"), T("Ресурспаки"), T("Шейдеры"), T("Консоль")}) {
+    for (const QString& s : {T("Настройки сборки"), T("Версия"), T("Моды"), T("Ресурспаки"), T("Шейдеры"), T("Конфиги модов"), T("Консоль")}) {
         auto* it = new QListWidgetItem(s, nav_);
         it->setSizeHint(QSize(0, 42));
     }
@@ -749,6 +820,7 @@ InstanceDialog::InstanceDialog(Launcher& launcher, const Instance& instance, QWi
     pages_->addWidget(new ContentPage(L, &inst_, ContentType::Mod));
     pages_->addWidget(new ContentPage(L, &inst_, ContentType::ResourcePack));
     pages_->addWidget(new ContentPage(L, &inst_, ContentType::Shader));
+    pages_->addWidget(new ConfigPage(L, &inst_));
     pages_->addWidget(new ConsolePage(L, &inst_));
     body->addWidget(pages_, 1);
     root->addLayout(body, 1);
@@ -766,6 +838,7 @@ InstanceDialog::InstanceDialog(Launcher& launcher, const Instance& instance, QWi
         pages_->setCurrentIndex(row);
         if (auto* cp = dynamic_cast<ContentPage*>(pages_->currentWidget())) cp->ensureLoaded();
         if (auto* con = dynamic_cast<ConsolePage*>(pages_->currentWidget())) con->ensureLoaded();
+        if (auto* cfg = dynamic_cast<ConfigPage*>(pages_->currentWidget())) cfg->ensureLoaded();
         if (row == Version && !mcLoaded_) loadMcList();
     });
     updateHeader();

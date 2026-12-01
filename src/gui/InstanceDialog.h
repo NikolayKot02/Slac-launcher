@@ -20,7 +20,7 @@ class InstanceDialog : public QDialog {
     Q_OBJECT
 public:
     // Разделы окна (порядок как в списке слева)
-    enum Page { General = 0, Version, Mods, ResourcePacks, Shaders, Console, PageCount };
+    enum Page { General = 0, Version, Mods, ResourcePacks, Shaders, Configs, Console, PageCount };
     InstanceDialog(Launcher& launcher, const Instance& instance, QWidget* parent = nullptr, int page = 0);
     // Текущее имя сборки (могло измениться при сохранении)
     QString currentName() const;

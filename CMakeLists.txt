@@ -26,8 +26,31 @@ add_library(slac_core STATIC
     src/modrinth.cpp
     src/versions.cpp
     src/updater.cpp
+    src/translations.cpp
+    src/modconfig.cpp
 )
 # Версия лаунчера и репозиторий для обновлений задаются в src/updater.hpp
+
+# API-ключ CurseForge, вшиваемый в лаунчер. В код и в git его не кладём:
+#  - на GitHub Actions он берётся из секрета CURSEFORGE_API_KEY (переменная окружения SLAC_CURSEFORGE_KEY);
+#  - локально — из переменной окружения SLAC_CURSEFORGE_KEY или -DSLAC_CURSEFORGE_KEY=...
+# Без ключа лаунчер тоже собирается — тогда ключ CurseForge вводится в настройках.
+set(SLAC_CURSEFORGE_KEY "" CACHE STRING "API-ключ CurseForge, вшиваемый в лаунчер (не коммитить)")
+set(_slac_cf_key "${SLAC_CURSEFORGE_KEY}")
+if(NOT _slac_cf_key AND DEFINED ENV{SLAC_CURSEFORGE_KEY})
+    set(_slac_cf_key "$ENV{SLAC_CURSEFORGE_KEY}")
+endif()
+if(_slac_cf_key)
+    # ключ передаётся через сгенерированный заголовок, а не командной строкой (в нём есть символы $)
+    file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/generated/slac_secrets.h"
+         CONTENT "#pragma once\n#define SLAC_CURSEFORGE_KEY \"@_slac_cf_key@\"\n" @ONLY)
+    target_include_directories(slac_core PUBLIC "${CMAKE_BINARY_DIR}/generated")
+    target_compile_definitions(slac_core PUBLIC SLAC_HAS_SECRETS)
+    message(STATUS "CurseForge: встроенный API-ключ будет вшит в лаунчер")
+else()
+    file(REMOVE "${CMAKE_BINARY_DIR}/generated/slac_secrets.h")
+    message(STATUS "CurseForge: встроенного API-ключа нет (SLAC_CURSEFORGE_KEY не задан)")
+endif()
 target_include_directories(slac_core PUBLIC src)
 target_link_libraries(slac_core PUBLIC
     CURL::libcurl
@@ -54,6 +77,9 @@ add_executable(SlacLauncher WIN32
     src/gui/JavaDialog.cpp
     src/gui/ModVersionDialog.cpp
     src/gui/ModVersionDialog.h
+    src/gui/ConfigPage.cpp
+    src/gui/ConfigPage.h
+    src/gui/ToggleSwitch.h
     src/gui/UpdateDialog.cpp
     src/gui/UpdateDialog.h
     src/gui/JavaDialog.h

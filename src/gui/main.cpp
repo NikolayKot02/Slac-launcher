@@ -8,12 +8,16 @@
 #include <QStandardPaths>
 #include <exception>
 #include <fstream>
+#include <memory>
 
 #include "Common.h"
 #include "MainWindow.h"
 #include "QtTranslation.h"
 #include "Theme.h"
 #include "launcher.hpp"
+#include "translations.hpp"
+#include "updater.hpp"
+#include "Async.h"
 
 // Можно ли писать в папку (создаёт её при необходимости)
 static bool canWrite(const fs::path& dir) {
@@ -55,9 +59,23 @@ int main(int argc, char** argv) {
         const fs::path root = dataRoot();
         Launcher launcher(root);  // здесь же выбирается язык (config.json или язык системы)
 
+        // Переводы из репозитория переводов: сначала из кэша (сразу), потом свежие из сети (в фоне)
+        const fs::path trDir = root / "translations";
+        applyCachedTranslation(trDir);
         applyQtTranslation(qs(currentLanguage()));  // стандартные кнопки Qt
         MainWindow window(launcher);
         window.show();
+
+        auto changed = std::make_shared<bool>(false);
+        runAsync(
+            &window, [trDir, changed]() { *changed = refreshTranslations(kTranslationsRepo, kTranslationsBranch, trDir); },
+            [&window, trDir, changed](const QString&) {
+                // нет сети или репозиторий не задан — остаётся перевод из кэша или встроенный
+                if (!*changed) return;
+                applyCachedTranslation(trDir);
+                // окна пересобираем, только если сейчас не открыт модальный диалог
+                if (!QApplication::activeModalWidget()) window.retranslate();
+            });
         return app.exec();
     } catch (const std::exception& e) {
         QMessageBox::critical(nullptr, "Slac Launcher", qs(e.what()));

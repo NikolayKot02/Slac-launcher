@@ -11,9 +11,17 @@
 // «из коробки», без ввода Client ID в настройках (как в Prism Launcher).
 inline constexpr const char* kBuiltinMsClientId = "";
 
-// API-ключ CurseForge (https://console.curseforge.com). Если вписать сюда — каталог CurseForge
-// будет работать без ввода ключа в настройках.
-inline constexpr const char* kBuiltinCurseForgeKey = "";
+// API-ключ CurseForge (https://console.curseforge.com), вшитый в лаунчер: с ним каталог CurseForge
+// работает сразу, без ввода ключа в настройках. Ключ НЕ пишется в код (репозиторий публичный) —
+// он подставляется при сборке из переменной окружения SLAC_CURSEFORGE_KEY (на GitHub — из секрета
+// CURSEFORGE_API_KEY), см. CMakeLists.txt. Ключ из настроек лаунчера важнее встроенного.
+#ifdef SLAC_HAS_SECRETS
+#include "slac_secrets.h"  // генерируется CMake в папке сборки, в git не попадает
+#endif
+#ifndef SLAC_CURSEFORGE_KEY
+#define SLAC_CURSEFORGE_KEY ""
+#endif
+inline constexpr const char* kBuiltinCurseForgeKey = SLAC_CURSEFORGE_KEY;
 
 // Текст ошибки, когда пользователь сам отменил загрузку
 inline constexpr const char* kCancelled = "Отменено";

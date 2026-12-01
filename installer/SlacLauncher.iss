@@ -1,9 +1,8 @@
 ; Установщик Slac Launcher (Inno Setup 6 или 7).
 ;
-; Ставится как Prism Launcher: для текущего пользователя, без прав администратора,
-; в %LOCALAPPDATA%\Programs\Slac Launcher. Лаунчер хранит данные (сборки, миры, аккаунты)
-; в папке data рядом с exe. Если выбрать установку для всех пользователей (Program Files),
-; писать рядом с exe нельзя — тогда данные хранятся в %APPDATA%\Slac\Slac Launcher.
+; Ставится для текущего пользователя, без прав администратора, в %APPDATA%\Slac Launcher
+; (AppData\Roaming). Лаунчер хранит данные (сборки, миры, аккаунты) в папке data рядом с exe —
+; то есть тоже в AppData\Roaming\Slac Launcher\data.
 ; При обновлении данные не трогаются, при удалении программы папка data тоже остаётся.
 ;
 ; Версия берётся из src\updater.hpp (строка #define SLAC_VERSION "…") — как и у самого лаунчера.
@@ -55,10 +54,12 @@ UninstallDisplayName={#AppName}
 UninstallDisplayIcon={app}\{#AppExe}
 SetupIconFile=..\resources\icon.ico
 WizardStyle=modern
-; Без прав администратора: {autopf} = %LOCALAPPDATA%\Programs
+; Без прав администратора, в AppData\Roaming: {userappdata} = %APPDATA%
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
-DefaultDirName={autopf}\{#AppName}
+DefaultDirName={userappdata}\{#AppName}
+; Всегда ставить в AppData\Roaming, даже если раньше лаунчер стоял в другой папке
+UsePreviousAppDir=no
+UsedUserAreasWarning=no
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 ArchitecturesAllowed=x64compatible
@@ -71,13 +72,15 @@ OutputBaseFilename=SlacLauncher-Setup-{#AppVersion}
 CloseApplications=yes
 RestartApplications=no
 
+; Переводы установщика: стандартные сообщения Inno Setup + свои из папки translations
+; (en.isl, ru.isl, uk.isl). Свой файл идёт вторым и заменяет стандартные тексты.
 [Languages]
-Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
-Name: "english"; MessagesFile: "compiler:Default.isl"
-Name: "ukrainian"; MessagesFile: "compiler:Languages\Ukrainian.isl"
+Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl,translations\ru.isl"
+Name: "english"; MessagesFile: "compiler:Default.isl,translations\en.isl"
+Name: "ukrainian"; MessagesFile: "compiler:Languages\Ukrainian.isl,translations\uk.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:Shortcuts}"
 
 [Files]
 ; Всё из папки сборки: exe, DLL Qt и vcpkg, плагины Qt, переводы.
@@ -89,4 +92,4 @@ Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent
