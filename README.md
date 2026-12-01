@@ -63,14 +63,12 @@ The build copies Qt DLLs and plugins next to the executable (`windeployqt`).
 ### CurseForge API key
 
 The CurseForge catalog needs an API key ([console.curseforge.com](https://console.curseforge.com)).
-It is **not stored in the source code** — it is embedded at build time:
-
-- **GitHub Actions** — add a repository secret `CURSEFORGE_API_KEY`
-  (*Settings → Secrets and variables → Actions*). Builds and releases pick it up automatically.
-- **Local builds** — set the environment variable `SLAC_CURSEFORGE_KEY` (or pass
-  `-DSLAC_CURSEFORGE_KEY=...` to CMake) and reconfigure.
-
-Without a key the launcher still builds; users can then enter their own key in the settings.
+The key is **not stored in the repository**. Add it as a repository secret `CURSEFORGE_API_KEY`
+(*Settings → Secrets and variables → Actions*): the **Build** workflow writes it into
+`kBuiltinCurseForgeKey` in [`src/launcher.hpp`](src/launcher.hpp) on the build machine before compiling,
+so every build and release works with CurseForge out of the box.
+Local builds have no built-in key unless you put one there yourself (don't commit it).
+A key entered in the launcher settings always takes precedence.
 
 Targets:
 

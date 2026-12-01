@@ -12,17 +12,12 @@
 // «из коробки», без ввода Client ID в настройках (как в Prism Launcher).
 inline constexpr const char* kBuiltinMsClientId = "";
 
-// API-ключ CurseForge (https://console.curseforge.com), вшитый в лаунчер: с ним каталог CurseForge
-// работает сразу, без ввода ключа в настройках. Ключ НЕ пишется в код (репозиторий публичный) —
-// он подставляется при сборке из переменной окружения SLAC_CURSEFORGE_KEY (на GitHub — из секрета
-// CURSEFORGE_API_KEY), см. CMakeLists.txt. Ключ из настроек лаунчера важнее встроенного.
-#ifdef SLAC_HAS_SECRETS
-#include "slac_secrets.h"  // генерируется CMake в папке сборки, в git не попадает
-#endif
-#ifndef SLAC_CURSEFORGE_KEY
-#define SLAC_CURSEFORGE_KEY ""
-#endif
-inline constexpr const char* kBuiltinCurseForgeKey = SLAC_CURSEFORGE_KEY;
+// API-ключ CurseForge, вшитый в лаунчер: с ним каталог CurseForge работает у всех сразу.
+// В репозитории здесь пусто. При сборке на GitHub Actions шаг «CurseForge key» (build.yml) вписывает
+// сюда ключ из секрета CURSEFORGE_API_KEY — только в копию на сборочной машине, в git он не попадает.
+// Строку не меняйте: сборка ищет её в виде  kBuiltinCurseForgeKey = "";
+// Ключ, введённый пользователем в настройках лаунчера, важнее встроенного.
+inline constexpr const char* kBuiltinCurseForgeKey = "";
 
 // Убирает пробелы, переносы строк и кавычки вокруг ключа — частая ошибка при копировании
 inline std::string cleanApiKey(const std::string& key) {

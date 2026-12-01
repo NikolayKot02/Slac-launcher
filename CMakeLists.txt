@@ -29,34 +29,8 @@ add_library(slac_core STATIC
     src/translations.cpp
     src/modconfig.cpp
 )
-# Версия лаунчера и репозиторий для обновлений задаются в src/updater.hpp
-
-# API-ключ CurseForge, вшиваемый в лаунчер. В код и в git его не кладём:
-#  - на GitHub Actions он берётся из секрета CURSEFORGE_API_KEY (переменная окружения SLAC_CURSEFORGE_KEY);
-#  - локально — из переменной окружения SLAC_CURSEFORGE_KEY или -DSLAC_CURSEFORGE_KEY=...
-# Без ключа лаунчер тоже собирается — тогда ключ CurseForge вводится в настройках.
-set(SLAC_CURSEFORGE_KEY "" CACHE STRING "API-ключ CurseForge, вшиваемый в лаунчер (не коммитить)")
-set(_slac_cf_key "${SLAC_CURSEFORGE_KEY}")
-if(NOT _slac_cf_key AND DEFINED ENV{SLAC_CURSEFORGE_KEY})
-    set(_slac_cf_key "$ENV{SLAC_CURSEFORGE_KEY}")
-endif()
-# убираем пробелы, переносы строк и кавычки, случайно попавшие в секрет при копировании
-string(REGEX REPLACE "[ \t\r\n]" "" _slac_cf_key "${_slac_cf_key}")
-string(REGEX REPLACE "^[\"']+" "" _slac_cf_key "${_slac_cf_key}")
-string(REGEX REPLACE "[\"']+$" "" _slac_cf_key "${_slac_cf_key}")
-if(_slac_cf_key)
-    string(LENGTH "${_slac_cf_key}" _slac_cf_len)
-    message(STATUS "CurseForge: длина ключа ${_slac_cf_len}")
-    # ключ передаётся через сгенерированный заголовок, а не командной строкой (в нём есть символы $)
-    file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/generated/slac_secrets.h"
-         CONTENT "#pragma once\n#define SLAC_CURSEFORGE_KEY \"@_slac_cf_key@\"\n" @ONLY)
-    target_include_directories(slac_core PUBLIC "${CMAKE_BINARY_DIR}/generated")
-    target_compile_definitions(slac_core PUBLIC SLAC_HAS_SECRETS)
-    message(STATUS "CurseForge: встроенный API-ключ будет вшит в лаунчер")
-else()
-    file(REMOVE "${CMAKE_BINARY_DIR}/generated/slac_secrets.h")
-    message(STATUS "CurseForge: встроенного API-ключа нет (SLAC_CURSEFORGE_KEY не задан)")
-endif()
+# Версия лаунчера и репозиторий для обновлений задаются в src/updater.hpp,
+# встроенный ключ CurseForge — в src/launcher.hpp (kBuiltinCurseForgeKey)
 target_include_directories(slac_core PUBLIC src)
 target_link_libraries(slac_core PUBLIC
     CURL::libcurl

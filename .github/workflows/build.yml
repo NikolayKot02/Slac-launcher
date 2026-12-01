@@ -112,29 +112,33 @@ jobs:
           Write-Host "Версия: $v"
           "version=$v" >> $env:GITHUB_OUTPUT
 
-      # Проверка секрета с ключом CurseForge (само значение в лог не выводится)
-      - name: CurseForge key check
+      # Ключ CurseForge из секрета репозитория (Settings → Secrets and variables → Actions → CURSEFORGE_API_KEY)
+      # вписывается в код перед сборкой: kBuiltinCurseForgeKey в src/launcher.hpp. В git ключ не попадает —
+      # меняется только копия файла на сборочной машине. Нет секрета — лаунчер соберётся без ключа.
+      - name: CurseForge key
         shell: pwsh
         env:
-          K: ${{ secrets.CURSEFORGE_API_KEY }}
+          CF_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
         run: |
-          if (-not $env:K) { Write-Host "::warning::Секрет CURSEFORGE_API_KEY не задан — лаунчер соберётся без встроенного ключа CurseForge"; exit 0 }
-          $k = $env:K
-          $clean = ($k -replace '\s', '').Trim('"', "'")
-          Write-Host "Длина секрета: $($k.Length), после очистки: $($clean.Length)"
-          Write-Host "Пробелы или переносы строк: $($k -match '\s')"
-          Write-Host "Кавычки: $($k -match "[`"']")"
-          Write-Host "Похож на ключ CurseForge (начинается с `$2a`$): $($clean.StartsWith('$2a$'))"
-          if ($k -ne $clean) { Write-Host "::warning::В секрете CURSEFORGE_API_KEY есть пробелы, переносы строк или кавычки — они будут убраны при сборке" }
-          if (-not $clean.StartsWith('$2a$')) { Write-Host "::warning::Секрет CURSEFORGE_API_KEY не похож на ключ CurseForge (обычно начинается с `$2a`$10`$)" }
+          $q = [char]34   # "
+          $a = [char]39   # '
+          $k = ($env:CF_KEY -replace '\s', '').Trim($q, $a)
+          if (-not $k) {
+            Write-Host "::warning::Секрет CURSEFORGE_API_KEY не задан — лаунчер соберётся без встроенного ключа CurseForge"
+            exit 0
+          }
+          if ($k.Contains($q) -or $k.Contains('\')) { throw "В секрете CURSEFORGE_API_KEY есть недопустимые символы" }
+          $file = 'src/launcher.hpp'
+          $empty = 'kBuiltinCurseForgeKey = ' + $q + $q + ';'
+          $text = [System.IO.File]::ReadAllText($file)
+          if (-not $text.Contains($empty)) { throw "Не найдена строка $empty в $file" }
+          $text = $text.Replace($empty, 'kBuiltinCurseForgeKey = ' + $q + $k + $q + ';')
+          [System.IO.File]::WriteAllText($file, $text, (New-Object System.Text.UTF8Encoding $false))
+          Write-Host "Ключ CurseForge вписан в код (длина $($k.Length), начинается с `$2a`$: $($k.StartsWith('$2a$')))"
 
       # vcpkg уже установлен на раннере (VCPKG_INSTALLATION_ROOT); зависимости берутся из vcpkg.json.
       - name: Configure
         shell: pwsh
-        env:
-          # API-ключ CurseForge из секрета репозитория (Settings → Secrets → Actions → CURSEFORGE_API_KEY).
-          # Нет секрета — лаунчер соберётся без встроенного ключа.
-          SLAC_CURSEFORGE_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
         run: >
           cmake -S . -B build -G Ninja
           -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}
