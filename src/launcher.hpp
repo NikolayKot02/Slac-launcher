@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <cctype>
 #include <functional>
 #include <map>
 #include <string>
@@ -22,6 +23,16 @@ inline constexpr const char* kBuiltinMsClientId = "";
 #define SLAC_CURSEFORGE_KEY ""
 #endif
 inline constexpr const char* kBuiltinCurseForgeKey = SLAC_CURSEFORGE_KEY;
+
+// Убирает пробелы, переносы строк и кавычки вокруг ключа — частая ошибка при копировании
+inline std::string cleanApiKey(const std::string& key) {
+    std::string out;
+    for (char c : key)
+        if (!std::isspace(static_cast<unsigned char>(c))) out += c;
+    while (!out.empty() && (out.front() == '"' || out.front() == '\x27')) out.erase(0, 1);
+    while (!out.empty() && (out.back() == '"' || out.back() == '\x27')) out.pop_back();
+    return out;
+}
 
 // Текст ошибки, когда пользователь сам отменил загрузку
 inline constexpr const char* kCancelled = "Отменено";
@@ -88,7 +99,9 @@ public:
     std::string msClientId() const { return cfg.msClientId.empty() ? kBuiltinMsClientId : cfg.msClientId; }
 
     // API-ключ CurseForge: из настроек, иначе встроенный
-    std::string curseforgeKey() const { return cfg.curseforgeKey.empty() ? kBuiltinCurseForgeKey : cfg.curseforgeKey; }
+    std::string curseforgeKey() const {
+        return cleanApiKey(cleanApiKey(cfg.curseforgeKey).empty() ? kBuiltinCurseForgeKey : cfg.curseforgeKey);
+    }
 
     std::vector<Instance> listInstances();
     Instance getInstance(const std::string& name);

@@ -780,3 +780,15 @@ void switchVersion(const Instance& inst, ContentType type, InstalledItem& item, 
     applyUpdate(inst, type, item);
     item.versionId = version.id;
 }
+
+std::string checkCurseForgeKey(const std::string& key) {
+    if (key.empty()) return tl("Ключ не указан");
+    try {
+        const auto r = httpGet("https://api.curseforge.com/v1/games/432", {"x-api-key: " + key, "Accept: application/json"});
+        if (r.status == 200) return {};
+        if (r.status == 401 || r.status == 403) return tl("CurseForge отклонил ключ (HTTP ") + std::to_string(r.status) + ")";
+        return "CurseForge: HTTP " + std::to_string(r.status);
+    } catch (const std::exception& e) {
+        return e.what();
+    }
+}

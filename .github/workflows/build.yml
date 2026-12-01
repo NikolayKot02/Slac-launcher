@@ -112,6 +112,22 @@ jobs:
           Write-Host "Версия: $v"
           "version=$v" >> $env:GITHUB_OUTPUT
 
+      # Проверка секрета с ключом CurseForge (само значение в лог не выводится)
+      - name: CurseForge key check
+        shell: pwsh
+        env:
+          K: ${{ secrets.CURSEFORGE_API_KEY }}
+        run: |
+          if (-not $env:K) { Write-Host "::warning::Секрет CURSEFORGE_API_KEY не задан — лаунчер соберётся без встроенного ключа CurseForge"; exit 0 }
+          $k = $env:K
+          $clean = ($k -replace '\s', '').Trim('"', "'")
+          Write-Host "Длина секрета: $($k.Length), после очистки: $($clean.Length)"
+          Write-Host "Пробелы или переносы строк: $($k -match '\s')"
+          Write-Host "Кавычки: $($k -match "[`"']")"
+          Write-Host "Похож на ключ CurseForge (начинается с `$2a`$): $($clean.StartsWith('$2a$'))"
+          if ($k -ne $clean) { Write-Host "::warning::В секрете CURSEFORGE_API_KEY есть пробелы, переносы строк или кавычки — они будут убраны при сборке" }
+          if (-not $clean.StartsWith('$2a$')) { Write-Host "::warning::Секрет CURSEFORGE_API_KEY не похож на ключ CurseForge (обычно начинается с `$2a`$10`$)" }
+
       # vcpkg уже установлен на раннере (VCPKG_INSTALLATION_ROOT); зависимости берутся из vcpkg.json.
       - name: Configure
         shell: pwsh

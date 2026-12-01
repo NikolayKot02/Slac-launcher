@@ -109,3 +109,6 @@ void removeInstalled(const Instance& inst, ContentType type, const InstalledItem
 
 // Скачивает картинку (иконку, изображение из описания) с кэшем на диске. Пустая строка при ошибке.
 std::string fetchCachedImage(const fs::path& cacheDir, const std::string& url);
+
+// Проверка API-ключа CurseForge: пустая строка — ключ рабочий, иначе текст ошибки
+std::string checkCurseForgeKey(const std::string& key);

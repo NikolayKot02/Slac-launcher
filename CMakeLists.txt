@@ -40,7 +40,13 @@ set(_slac_cf_key "${SLAC_CURSEFORGE_KEY}")
 if(NOT _slac_cf_key AND DEFINED ENV{SLAC_CURSEFORGE_KEY})
     set(_slac_cf_key "$ENV{SLAC_CURSEFORGE_KEY}")
 endif()
+# убираем пробелы, переносы строк и кавычки, случайно попавшие в секрет при копировании
+string(REGEX REPLACE "[ \t\r\n]" "" _slac_cf_key "${_slac_cf_key}")
+string(REGEX REPLACE "^[\"']+" "" _slac_cf_key "${_slac_cf_key}")
+string(REGEX REPLACE "[\"']+$" "" _slac_cf_key "${_slac_cf_key}")
 if(_slac_cf_key)
+    string(LENGTH "${_slac_cf_key}" _slac_cf_len)
+    message(STATUS "CurseForge: длина ключа ${_slac_cf_len}")
     # ключ передаётся через сгенерированный заголовок, а не командной строкой (в нём есть символы $)
     file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/generated/slac_secrets.h"
          CONTENT "#pragma once\n#define SLAC_CURSEFORGE_KEY \"@_slac_cf_key@\"\n" @ONLY)

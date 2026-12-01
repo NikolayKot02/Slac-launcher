@@ -10,11 +10,14 @@
 #include <QPushButton>
 #include <QSpinBox>
 #include <QVBoxLayout>
+#include <memory>
 
 #include "Common.h"
 #include "JavaDialog.h"
 #include "QtTranslation.h"
 #include "translations.hpp"
+#include "mods.hpp"
+#include "Async.h"
 
 // Доступные языки: встроенные + из репозитория переводов (скачанный languages.json).
 // Названия — на самих языках, чтобы свой можно было найти при любом текущем.
@@ -119,13 +122,46 @@ SettingsDialog::SettingsDialog(Launcher& launcher, QWidget* parent) : QDialog(pa
 
     // CurseForge
     root->addWidget(makeLabel(T("API-ключ CurseForge"), "muted"));
+    const std::string builtinCf = cleanApiKey(kBuiltinCurseForgeKey);
     cfKey_ = new QLineEdit(qs(L.cfg.curseforgeKey));
     cfKey_->setEchoMode(QLineEdit::PasswordEchoOnEdit);
-    cfKey_->setPlaceholderText(T("Нужен для поиска и установки модов с CurseForge"));
-    root->addWidget(cfKey_);
-    auto* cfHint = makeLabel(T("Бесплатно: зарегистрируйтесь на console.curseforge.com → API Keys."), "small");
-    cfHint->setWordWrap(true);
-    root->addWidget(cfHint);
+    cfKey_->setPlaceholderText(builtinCf.empty() ? T("Нужен для поиска и установки модов с CurseForge")
+                                                 : T("Пусто — используется встроенный ключ"));
+    cfKey_->setClearButtonEnabled(true);
+    auto* cfRow = new QHBoxLayout;
+    auto* cfTest = new QPushButton(T("Проверить ключ"));
+    cfRow->addWidget(cfKey_, 1);
+    cfRow->addWidget(cfTest);
+    root->addLayout(cfRow);
+    // какой ключ сейчас работает: свой из поля или встроенный в лаунчер (показываем только конец ключа)
+    auto* cfStatus = makeLabel("", "small");
+    cfStatus->setWordWrap(true);
+    root->addWidget(cfStatus);
+    auto updateCfStatus = [this, cfStatus, builtinCf] {
+        const std::string own = cleanApiKey(ss(cfKey_->text()));
+        auto tail = [](const std::string& k) { return qs(k.size() > 4 ? "…" + k.substr(k.size() - 4) : k); };
+        if (!own.empty())
+            cfStatus->setText(QString(T("Используется ваш ключ (%1, длина %2).")).arg(tail(own)).arg(own.size()));
+        else if (!builtinCf.empty())
+            cfStatus->setText(QString(T("Используется встроенный ключ лаунчера (%1, длина %2).")).arg(tail(builtinCf)).arg(builtinCf.size()));
+        else
+            cfStatus->setText(T("Встроенного ключа нет. Бесплатный ключ: console.curseforge.com → API Keys."));
+    };
+    updateCfStatus();
+    connect(cfKey_, &QLineEdit::textChanged, this, [updateCfStatus] { updateCfStatus(); });
+    connect(cfTest, &QPushButton::clicked, this, [this, cfTest, cfStatus, builtinCf] {
+        const std::string own = cleanApiKey(ss(cfKey_->text()));
+        const std::string key = own.empty() ? builtinCf : own;
+        cfTest->setEnabled(false);
+        cfStatus->setText(T("Проверяю ключ..."));
+        auto res = std::make_shared<std::string>();
+        runAsync(
+            this, [key, res]() { *res = checkCurseForgeKey(key); },
+            [cfTest, cfStatus, res](const QString&) {
+                cfTest->setEnabled(true);
+                cfStatus->setText(res->empty() ? T("✓ Ключ работает") : QStringLiteral("✗ ") + qs(*res));
+            });
+    });
     root->addSpacing(8);
 
     root->addWidget(makeLabel(T("Папка данных: ") + qpath(L.root), "small"));
