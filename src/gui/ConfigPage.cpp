@@ -98,6 +98,9 @@ private:
             return;
         }
 
+        // описание файла из комментария в его начале
+        if (!file_->header.empty()) bodyLayout_->addWidget(commentLabel(file_->header, true));
+
         std::string lastSection = "\x01";
         for (size_t i = 0; i < file_->entries.size(); i++) {
             const ConfigEntry& e = file_->entries[i];
@@ -108,10 +111,28 @@ private:
                     s->setStyleSheet("color: #7d879c; font-weight: 600; padding-top: 8px;");
                     bodyLayout_->addWidget(s);
                 }
+                // комментарий над секцией
+                auto sc = file_->sectionComments.find(e.section);
+                if (sc != file_->sectionComments.end()) bodyLayout_->addWidget(commentLabel(sc->second, false));
             }
             bodyLayout_->addWidget(makeRow(i));
         }
         addFooter(true);
+    }
+
+    // Комментарий из файла: целиком, с переносами строк. Очень длинный — сокращается, полный в подсказке.
+    static QLabel* commentLabel(const std::string& text, bool fileHeader) {
+        QString c = qs(text);
+        const QString full = c;
+        if (c.size() > 700) c = c.left(697) + "...";
+        auto* l = makeLabel(c, "small");
+        l->setWordWrap(true);
+        l->setTextFormat(Qt::PlainText);
+        l->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        if (full.size() > 700) l->setToolTip(full);
+        l->setStyleSheet(fileHeader ? "color: #aab4cb; background: #1f2433; border-radius: 8px; padding: 8px 10px;"
+                                    : "color: #8a93a8;");
+        return l;
     }
 
     QWidget* makeRow(size_t idx) {
@@ -125,15 +146,7 @@ private:
         auto* key = new QLabel(qs(e.key));
         key->setTextInteractionFlags(Qt::TextSelectableByMouse);
         texts->addWidget(key);
-        if (!e.comment.empty()) {
-            QString c = qs(e.comment);
-            const QString full = c;
-            if (c.size() > 160) c = c.left(157) + "...";
-            auto* cl = makeLabel(c, "small");
-            cl->setWordWrap(true);
-            cl->setToolTip(full);
-            texts->addWidget(cl);
-        }
+        if (!e.comment.empty()) texts->addWidget(commentLabel(e.comment, false));
         h->addLayout(texts, 1);
 
         const QString value = qs(e.value);

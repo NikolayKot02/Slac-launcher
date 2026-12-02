@@ -123,9 +123,21 @@ ConfigFile parseConfigFile(const fs::path& path) {
         for (auto& y : yamlStack) s += (s.empty() ? "" : ".") + y.second;
         return s;
     };
+    bool sawContent = false;  // уже были секции или настройки (для комментария-шапки файла)
+    // Начало секции: комментарий над ней становится её описанием
+    auto beginSection = [&] {
+        sawContent = true;
+        if (pendingComment.empty()) return;
+        std::string& sc = f.sectionComments[sectionName()];
+        if (!sc.empty()) sc += "\n";
+        sc += pendingComment;
+        pendingComment.clear();
+    };
     auto addComment = [&](const std::string& c) {
         const std::string t = trim(c);
         if (t.empty()) return;
+        // декоративные разделители вроде ##### или // ------ не нужны
+        if (t.find_first_not_of("-=*#/_~+.<>| ") == std::string::npos) return;
         if (!pendingComment.empty()) pendingComment += "\n";
         pendingComment += t;
     };
@@ -147,6 +159,7 @@ ConfigFile parseConfigFile(const fs::path& path) {
             continue;
         }
         if (t.empty()) {
+            if (!sawContent && f.header.empty()) f.header = pendingComment;  // описание файла в самом начале
             pendingComment.clear();
             continue;
         }
@@ -168,7 +181,7 @@ ConfigFile parseConfigFile(const fs::path& path) {
             }
             tomlSection = trim(s);
             braces.clear();
-            pendingComment.clear();
+            beginSection();
             continue;
         }
         if (t[0] == '}' || t[0] == ']') {
@@ -206,13 +219,17 @@ ConfigFile parseConfigFile(const fs::path& path) {
             if (p >= line.size() || (line[p] != ':' && line[p] != '=')) {
                 if (p < line.size() && line[p] == '{') {  // cfg: "name" {
                     braces.push_back(key);
+                    beginSection();
                 }
                 continue;
             }
         } else {
             size_t sep = forgeTyped ? line.find('=', p) : line.find_first_of("=:", p);
             if (sep == std::string::npos) {
-                if (t.back() == '{') braces.push_back(trim(t.substr(0, t.size() - 1)));  // cfg: name {
+                if (t.back() == '{') {  // cfg: name {
+                    braces.push_back(trim(t.substr(0, t.size() - 1)));
+                    beginSection();
+                }
                 pendingComment.clear();
                 continue;
             }
@@ -227,12 +244,18 @@ ConfigFile parseConfigFile(const fs::path& path) {
         const std::string rest = p < line.size() ? line.substr(p) : std::string();
         const std::string rt = trim(rest);
         if (rt.empty()) {
-            if (yaml) yamlStack.push_back({indent, key});
+            if (yaml) {
+                yamlStack.push_back({indent, key});
+                beginSection();
+            }
             pendingComment.clear();
             continue;
         }
         if (rt[0] == '{') {
-            if (rt.find('}') == std::string::npos) braces.push_back(key);
+            if (rt.find('}') == std::string::npos) {
+                braces.push_back(key);
+                beginSection();
+            }
             pendingComment.clear();
             continue;
         }
@@ -249,6 +272,19 @@ ConfigFile parseConfigFile(const fs::path& path) {
         e.comment = pendingComment;
         e.line = li;
         pendingComment.clear();
+        // комментарий в той же строке после значения:  key = 5  # пояснение  /  "key": 5, // пояснение
+        auto inlineComment = [&](size_t from) {
+            std::string c;
+            if (hashComments) {
+                const size_t hc = line.find('#', from);
+                if (hc != std::string::npos) c = line.substr(hc + 1);
+            }
+            const size_t sc = line.find("//", from);
+            if (c.empty() && sc != std::string::npos && (json || !hashComments)) c = line.substr(sc + 2);
+            c = trim(c);
+            return c.find_first_not_of("-=*#/_~+.<>| ") == std::string::npos ? std::string() : c;
+        };
+        std::string inl;
         if (line[p] == '"' || line[p] == '\'') {
             const size_t cq = closingQuote(line, p);
             if (cq == std::string::npos) continue;  // многострочная строка — не трогаем
@@ -257,15 +293,22 @@ ConfigFile parseConfigFile(const fs::path& path) {
             e.valueStart = p;
             e.valueLen = cq - p + 1;
             e.type = ConfigEntry::Type::String;
+            inl = inlineComment(cq + 1);
         } else {
             size_t end = line.size();
             if (hashComments) {
                 const size_t hc = line.find(" #", p);
-                if (hc != std::string::npos) end = hc;
+                if (hc != std::string::npos) {
+                    end = hc;
+                    inl = inlineComment(hc);
+                }
             }
             if (json) {
                 const size_t c = line.find("//", p);
-                if (c != std::string::npos) end = std::min(end, c);
+                if (c != std::string::npos) {
+                    end = std::min(end, c);
+                    inl = inlineComment(c);
+                }
             }
             std::string v = line.substr(p, end - p);
             // хвост: пробелы и запятая (json)
@@ -282,6 +325,16 @@ ConfigFile parseConfigFile(const fs::path& path) {
             e.valueStart = p;
             e.valueLen = v.size();
         }
+        // "_comment": "текст" — в json так пишут пояснения; это не настройка, а комментарий к следующей
+        const std::string lk = lower(e.key);
+        if (e.type == ConfigEntry::Type::String &&
+            (lk == "_comment" || lk == "__comment" || lk == "//" || lk == "_comments" || lk == "comment_")) {
+            pendingComment = e.comment;
+            addComment(e.value);
+            continue;
+        }
+        if (!inl.empty()) e.comment += (e.comment.empty() ? "" : "\n") + inl;
+        sawContent = true;
         f.entries.push_back(std::move(e));
     }
     return f;

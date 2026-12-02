@@ -1,4 +1,5 @@
 #pragma once
+#include <map>
 #include <string>
 #include <vector>
 #include "launcher.hpp"
@@ -28,6 +29,8 @@ struct ConfigFile {
     std::vector<ConfigEntry> entries;
     std::string eol = "\n";
     bool finalNewline = true;
+    std::string header;                                  // комментарий в начале файла (описание)
+    std::map<std::string, std::string> sectionComments;  // комментарий над секцией
 };
 
 // Файлы конфигов сборки (рекурсивно в .minecraft/config), путь относительно папки config
