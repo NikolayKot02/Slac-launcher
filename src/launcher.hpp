@@ -53,7 +53,7 @@ struct JavaRuntime {
 struct Instance {
     std::string name;
     std::string mcVersion;
-    std::string loader = "vanilla";  // vanilla | fabric | quilt
+    std::string loader = "vanilla";  // vanilla | fabric | quilt | forge | neoforge
     std::string group;               // группа в списке (необязательно)
     std::string loaderVersion;
     std::string versionId;           // что реально запускаем (для Fabric: fabric-loader-X-Y)
@@ -138,6 +138,7 @@ private:
     json loadVersionJson(const std::string& id);
     json resolve(const std::string& id);
     void installFabricLike(Instance& inst);
+    void installForgeLike(Instance& inst);  // Forge / NeoForge через официальный установщик
     void report(const std::string& s) { if (onStatus) onStatus(s); }
     void saveInstance(const Instance& inst);
     void ensureFile(const std::string& url, const fs::path& dst, const std::string& sha1,

@@ -44,7 +44,7 @@ std::string safeFileName(const std::string& name) {
 
 void requireModded(const Instance& inst, ContentType type) {
     if (type == ContentType::Mod && inst.loader == "vanilla")
-        throw std::runtime_error(tl("Для модов нужна сборка с Fabric или Quilt"));
+        throw std::runtime_error(tl("Для модов нужна сборка с загрузчиком модов (Fabric, Quilt, Forge или NeoForge)"));
 }
 
 const char* typeWord(ContentType t) {
@@ -306,7 +306,10 @@ json cfModsByIds(const std::vector<std::string>& ids, const ModApi& api) {
 
 // Типы загрузчиков CurseForge: 4 = Fabric, 5 = Quilt
 std::vector<int> cfLoaders(const Instance& inst) {
+    // modLoaderType CurseForge: 1 — Forge, 4 — Fabric, 5 — Quilt, 6 — NeoForge
     if (inst.loader == "quilt") return {5, 4};
+    if (inst.loader == "forge") return {1};
+    if (inst.loader == "neoforge") return {6};
     return {4};
 }
 

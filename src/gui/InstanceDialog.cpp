@@ -210,12 +210,12 @@ public:
 
         // ---- подсказки ----
         if (type_ == ContentType::Mod && inst_->loader == "vanilla") {
-            hint_->setText(T("Моды работают только в сборках с Fabric или Quilt."));
+            hint_->setText(T("Моды работают только в сборках с загрузчиком модов (Fabric, Quilt, Forge или NeoForge)."));
             downloadBtn_->setEnabled(false);
         } else if (type_ == ContentType::Shader) {
             hint_->setText(inst_->loader == "vanilla"
-                               ? T("Для шейдеров нужен мод Iris, а моды работают только в сборках с Fabric или Quilt.")
-                               : T("Для шейдеров нужен мод Iris (его можно скачать в разделе «Моды»)."));
+                               ? T("Для шейдеров нужен мод Iris (на Forge — Oculus), а моды работают только в сборках с загрузчиком модов.")
+                               : T("Для шейдеров нужен мод Iris (на Forge и NeoForge — Oculus или Iris), его можно скачать в разделе «Моды»."));
         } else if (type_ == ContentType::ResourcePack) {
             hint_->setText(T("Включить ресурспак можно в игре: Настройки → Пакеты ресурсов."));
         } else {
@@ -1025,6 +1025,8 @@ QWidget* InstanceDialog::buildVersion() {
     loaderBox_ = new QComboBox;
     loaderBox_->addItem(T("Без загрузчика (ванилла)"), "vanilla");
     loaderBox_->addItem("Fabric", "fabric");
+    loaderBox_->addItem("Forge", "forge");
+    loaderBox_->addItem("NeoForge", "neoforge");
     loaderBox_->addItem("Quilt", "quilt");
     loaderBox_->setCurrentIndex(qMax(0, loaderBox_->findData(qs(inst_.loader))));
     v->addWidget(loaderBox_);
@@ -1129,7 +1131,7 @@ void InstanceDialog::loadLoaderList() {
             if (!err.isEmpty() || res->empty()) {
                 lvBox_->addItem(err.isEmpty()
                                     ? QString(T("Для Minecraft %1 нет версий загрузчика %2."))
-                                          .arg(mc, loader == "fabric" ? QStringLiteral("Fabric") : QStringLiteral("Quilt"))
+                                          .arg(mc, loaderName(ss(loader)))
                                     : err);
                 return;
             }

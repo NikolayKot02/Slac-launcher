@@ -1,4 +1,5 @@
 #include "launcher.hpp"
+#include "versions.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -185,6 +186,12 @@ void Launcher::ensureFile(const std::string& url, const fs::path& dst, const std
     long long size) {
     if (fs::exists(dst) && (size <= 0 || static_cast<long long>(fs::file_size(dst)) == size))
         return;
+    // файлы без адреса создаёт установщик Forge/NeoForge (пропатченный клиент) — скачать их нельзя
+    if (url.empty()) {
+        if (fs::exists(dst)) return;
+        throw std::runtime_error(tl("Нет файла, который создаёт установщик загрузчика: ") + dst.filename().string() +
+                                 tl(". Переустановите загрузчик в разделе «Версия»."));
+    }
     // Две попытки: у CDN бывают единичные сбои. Скачанные байты считаем только для успешной попытки
     // приблизительно — для полоски прогресса точность до байта не нужна.
     for (int attempt = 0;; attempt++) {
@@ -252,6 +259,8 @@ json Launcher::resolve(const std::string& id) {
     m["id"] = id;
     m["mainClass"] = v["mainClass"];
     if (v.contains("type")) m["type"] = v["type"];
+    // старый Forge (1.12 и раньше) задаёт аргументы игры целиком в minecraftArguments
+    if (v.contains("minecraftArguments")) m["minecraftArguments"] = v["minecraftArguments"];
 
     json libs = json::array();
     for (auto& l : v.value("libraries", json::array())) libs.push_back(l);  // сначала загрузчик
@@ -263,6 +272,104 @@ json Launcher::resolve(const std::string& id) {
             for (auto& a : v["arguments"][k]) m["arguments"][k].push_back(a);
     }
     return m;
+}
+
+// Forge / NeoForge: скачиваем официальный установщик и запускаем его в режиме «установить клиент»
+// в папку данных лаунчера (у неё та же структура, что у .minecraft: versions/, libraries/).
+// Установщик сам скачивает библиотеки и собирает пропатченный клиент, а потом кладёт
+// versions/<id>/<id>.json, который мы запускаем так же, как Fabric (через inheritsFrom).
+void Launcher::installForgeLike(Instance& inst) {
+    const bool neo = inst.loader == "neoforge";
+    const std::string title = neo ? "NeoForge" : "Forge";
+
+    std::string lv = inst.loaderVersion;
+    if (lv.empty()) {
+        const auto list = fetchLoaderVersions(inst.loader, inst.mcVersion);
+        for (auto& v : list)
+            if (v.stable) {
+                lv = v.version;
+                break;
+            }
+        if (lv.empty() && !list.empty()) lv = list.front().version;
+        if (lv.empty()) throw std::runtime_error(title + tl(" не поддерживает версию ") + inst.mcVersion);
+    }
+    // полная версия в maven и id версии, который создаст установщик
+    const std::string full = neo ? lv : inst.mcVersion + "-" + lv;
+    const std::string url = neo ? "https://maven.neoforged.net/releases/net/neoforged/neoforge/" + full + "/neoforge-" + full +
+                                      "-installer.jar"
+                                : "https://maven.minecraftforge.net/net/minecraftforge/forge/" + full + "/forge-" + full +
+                                      "-installer.jar";
+    const std::vector<std::string> expectedIds = neo ? std::vector<std::string>{"neoforge-" + lv}
+                                                     : std::vector<std::string>{inst.mcVersion + "-forge-" + lv,
+                                                                                inst.mcVersion + "-forge" + full};
+    auto findInstalled = [&]() -> std::string {
+        for (auto& id : expectedIds)
+            if (fs::exists(root / "versions" / id / (id + ".json"))) return id;
+        return {};
+    };
+
+    std::string id = findInstalled();
+    if (id.empty()) {
+        cancel_ = false;
+        // 1) ванильная версия целиком (клиент, библиотеки, ресурсы) — установщику нужен клиент
+        {
+            json vanilla = resolve(inst.mcVersion);
+            std::vector<fs::path> libs;
+            installAll(vanilla, libs);
+        }
+        // 2) установщик
+        const fs::path installer = root / "cache" / "installers" / (std::string(neo ? "neoforge-" : "forge-") + full + "-installer.jar");
+        if (!fs::exists(installer)) {
+            report(tl("Скачиваю установщик ") + title + "...");
+            downloadFile(url, installer, {}, &cancel_);
+        }
+        // установщик проверяет, что папка похожа на папку официального лаунчера
+        if (!fs::exists(root / "launcher_profiles.json")) writeFile(root / "launcher_profiles.json", "{\"profiles\":{}}\n");
+
+        // 3) Java той версии Minecraft, под которую ставим (для старых — Java 8, для новых — 17/21/25)
+        std::string java = resolveJava(inst, loadVersionJson(inst.mcVersion));
+        {
+            // консольная java.exe вместо javaw.exe — чтобы видеть вывод установщика
+            fs::path jp(java);
+            if (jp.filename() == "javaw.exe" && fs::exists(jp.parent_path() / "java.exe")) java = (jp.parent_path() / "java.exe").string();
+        }
+
+        // 4) запуск: --installClient (Forge и NeoForge), у части версий NeoForge — --install-client
+        std::vector<std::string> tail;
+        auto onLine = [&](const std::string& line) {
+            if (line.empty()) return;
+            tail.push_back(line);
+            if (tail.size() > 25) tail.erase(tail.begin());
+            report(title + ": " + line);
+        };
+        int code = -1;
+        for (const char* flag : {"--installClient", "--install-client"}) {
+            tail.clear();
+            report(tl("Устанавливаю ") + title + " " + lv + "...");
+            code = runProcess({java, "-jar", installer.string(), flag, root.string()}, root, &cancel_, onLine);
+            if (cancel_) throw std::runtime_error(kCancelled);
+            if (code == 0) break;
+            // неизвестный ключ — пробуем другой вариант написания, иначе это настоящая ошибка
+            bool unknownOption = false;
+            for (auto& l : tail)
+                if (l.find("UnrecognizedOption") != std::string::npos || l.find("not a recognized option") != std::string::npos)
+                    unknownOption = true;
+            if (!unknownOption) break;
+        }
+        id = findInstalled();
+        if (code != 0 || id.empty()) {
+            std::string msg = tl("Установщик ") + title + tl(" завершился с ошибкой");
+            msg += " (" + std::to_string(code) + ")";
+            if (!tail.empty()) {
+                msg += ":\n";
+                const size_t from = tail.size() > 8 ? tail.size() - 8 : 0;
+                for (size_t i = from; i < tail.size(); i++) msg += tail[i] + "\n";
+            }
+            throw std::runtime_error(msg);
+        }
+    }
+    inst.loaderVersion = lv;
+    inst.versionId = id;
 }
 
 void Launcher::installFabricLike(Instance& inst) {
@@ -332,6 +439,7 @@ Instance Launcher::createInstance(const std::string& name, const std::string& mc
     loadVersionJson(mc);  // проверит версию и скачает JSON
     if (loader == "vanilla") i.versionId = mc;
     else if (loader == "fabric" || loader == "quilt") installFabricLike(i);
+    else if (loader == "forge" || loader == "neoforge") installForgeLike(i);
     else throw std::runtime_error(tl("Загрузчик '") + loader + tl("' пока не поддерживается"));
 
     fs::create_directories(i.gameDir() / "mods");
@@ -364,6 +472,7 @@ Instance Launcher::prepareVersion(const Instance& inst, const std::string& mc,
     loadVersionJson(mc);  // проверит версию и скачает JSON
     if (loader == "vanilla") n.versionId = mc;
     else if (loader == "fabric" || loader == "quilt") installFabricLike(n);
+    else if (loader == "forge" || loader == "neoforge") installForgeLike(n);
     else throw std::runtime_error(tl("Загрузчик '") + loader + tl("' пока не поддерживается"));
     install(n);
     return n;
@@ -530,6 +639,15 @@ int Launcher::play(const Instance& inst, Account& acc) {
 
     std::string jar = v["_jar"].get<std::string>();
     fs::path clientJar = root / "versions" / jar / (jar + ".jar");
+    // Forge / NeoForge ищут клиент как versions/<id>/<id>.jar (и исключают его по имени из модулей),
+    // поэтому, как официальный лаунчер, кладём копию ванильного клиента в папку их версии
+    if ((inst.loader == "forge" || inst.loader == "neoforge") && jar != inst.versionId) {
+        const fs::path own = root / "versions" / inst.versionId / (inst.versionId + ".jar");
+        std::error_code ec;
+        if (!fs::exists(own) || fs::file_size(own, ec) != fs::file_size(clientJar, ec))
+            fs::copy_file(clientJar, own, fs::copy_options::overwrite_existing, ec);
+        if (fs::exists(own)) clientJar = own;
+    }
     fs::path natives = root / "versions" / inst.versionId / "natives";
     fs::create_directories(natives);
     fs::create_directories(inst.gameDir());

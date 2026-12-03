@@ -272,7 +272,7 @@ ModsDialog::ModsDialog(Launcher& launcher, const Instance& instance, ContentType
     updateInstalled();
     updateSelectionUi();
     if (type_ == ContentType::Mod && inst_.loader == "vanilla") {
-        status_->setText(T("Для модов нужна сборка с Fabric или Quilt."));
+        status_->setText(T("Для модов нужна сборка с загрузчиком модов (Fabric, Quilt, Forge или NeoForge)."));
         for (auto* w : std::initializer_list<QWidget*>{mrBtn_, cfBtn_, query_, searchBtn_}) w->setEnabled(false);
         return;
     }

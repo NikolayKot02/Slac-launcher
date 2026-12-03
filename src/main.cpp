@@ -20,7 +20,7 @@ static void usage() {
   SlacLauncher account list
   SlacLauncher account remove <номер>
 
-  SlacLauncher create <имя> <версия MC> [vanilla|fabric|quilt]
+  SlacLauncher create <имя> <версия MC> [vanilla|fabric|quilt|forge|neoforge]
   SlacLauncher list
   SlacLauncher play <имя> [номер аккаунта]
 

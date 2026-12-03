@@ -7,7 +7,7 @@ A desktop launcher for **Minecraft: Java Edition** on Windows, written in C++20 
 ## Features
 
 - **Instances** — every instance has its own game folder, Minecraft version, mod loader
-  (vanilla, **Fabric** or **Quilt**), memory, JVM arguments and Java. Version and loader can be
+  (vanilla, **Fabric**, **Quilt**, **Forge** or **NeoForge**), memory, JVM arguments and Java. Version and loader can be
   changed later in the instance settings. Instances can be grouped, renamed and deleted.
 - **Mods, resource packs and shaders** from **Modrinth** and **CurseForge**
   - search with icons, full descriptions and images;
@@ -138,7 +138,7 @@ Run `slac-cli` without arguments to see all commands.
 
 ## Known limitations
 
-- Forge and NeoForge are not supported yet (only vanilla, Fabric and Quilt).
+- Forge and NeoForge are installed with their official installers; very old Forge versions (before 1.13) may not support automatic installation.
 - Very old Minecraft versions that need natives extracted from jars may not start.
 - Account tokens are stored unencrypted in `data/accounts.json`.
 - Microsoft sign-in needs an approved Azure application ID (`kBuiltinMsClientId` in `src/launcher.hpp`

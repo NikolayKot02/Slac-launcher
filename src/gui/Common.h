@@ -80,6 +80,8 @@ inline QColor loaderColor(const std::string& loader) {
 inline QString loaderName(const std::string& loader) {
     if (loader == "fabric") return QStringLiteral("Fabric");
     if (loader == "quilt") return QStringLiteral("Quilt");
+    if (loader == "forge") return QStringLiteral("Forge");
+    if (loader == "neoforge") return QStringLiteral("NeoForge");
     return QStringLiteral("Vanilla");
 }
 

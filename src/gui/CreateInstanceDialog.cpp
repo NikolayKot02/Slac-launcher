@@ -23,7 +23,7 @@
 #include "Common.h"
 
 namespace {
-enum LoaderId { L_None = 0, L_NeoForge = 1, L_Forge = 2, L_Fabric = 3, L_Quilt = 4, L_LiteLoader = 5 };
+enum LoaderId { L_None = 0, L_NeoForge = 1, L_Forge = 2, L_Fabric = 3, L_Quilt = 4 };
 
 QString typeLabel(const std::string& t) {
     if (t == "release") return T("Релиз");
@@ -159,9 +159,8 @@ CreateInstanceDialog::CreateInstanceDialog(Launcher& launcher, QWidget* parent)
     lowRight->addWidget(makeLabel(T("Загрузчик модов"), "muted"));
     loaderGroup_ = new QButtonGroup(this);
     struct Item { const char* text; int id; bool enabled; };
-    const Item items[] = {{tl("Нет"), L_None, true},        {"NeoForge", L_NeoForge, false},
-                          {"Forge", L_Forge, false},    {"Fabric", L_Fabric, true},
-                          {"Quilt", L_Quilt, true},     {"LiteLoader", L_LiteLoader, false}};
+    const Item items[] = {{tl("Нет"), L_None, true},   {"NeoForge", L_NeoForge, true}, {"Forge", L_Forge, true},
+                          {"Fabric", L_Fabric, true}, {"Quilt", L_Quilt, true}};
     for (const auto& it : items) {
         auto* rb = new QRadioButton(QString::fromUtf8(it.text));
         rb->setEnabled(it.enabled);
@@ -229,6 +228,8 @@ QString CreateInstanceDialog::selectedLoader() const {
     switch (loaderGroup_->checkedId()) {
         case L_Fabric: return "fabric";
         case L_Quilt: return "quilt";
+        case L_Forge: return "forge";
+        case L_NeoForge: return "neoforge";
         default: return QString();
     }
 }
@@ -347,8 +348,7 @@ void CreateInstanceDialog::loadLoaderVersions() {
             }
             if (res->empty()) {
                 loaderMsg_->setText(QString(T("Для Minecraft %1 нет версий загрузчика %2."))
-                                        .arg(mc, loader == "fabric" ? QStringLiteral("Fabric")
-                                                                    : QStringLiteral("Quilt")));
+                                        .arg(mc, loaderName(ss(loader))));
                 return;
             }
             loaderVersions_ = *res;
