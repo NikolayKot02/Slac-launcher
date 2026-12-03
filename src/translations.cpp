@@ -31,6 +31,7 @@ const std::pair<const char*, const char*> kKeyOverrides[] = {
     {"шейдеров", "shaders (genitive)"},
     {"шейдерами", "shaders (instrumental)"},
     {"Найти", "Find"},
+    {"Вход не выполнен", "Sign-in failed (browser page)"},
 };
 
 struct KeyedEntry {
