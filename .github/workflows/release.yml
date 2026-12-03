@@ -3,6 +3,7 @@
 # Перед запуском поднимите версию в src/updater.hpp (#define SLAC_VERSION "…") и запушьте.
 # Workflow собирает лаунчер (тот же build.yml), создаёт тег v<версия> и GitHub Release
 # с установщиком и портативным zip. Кнопка «Обновления» в лаунчере находит именно этот релиз.
+# Описание релиза берётся из release-notes/<версия>.md (например release-notes/1.3.0.md), если файл есть.
 name: Make Release
 
 on:
@@ -14,7 +15,7 @@ on:
         type: string
         default: ""
       description:
-        description: "Описание релиза / что нового (необязательно)"
+        description: "Дополнительный текст к описанию (необязательно; основное описание — release-notes/<версия>.md)"
         required: false
         type: string
         default: ""
@@ -85,13 +86,34 @@ jobs:
           ls ./release/*.zip >/dev/null 2>&1 || { echo "::error::Нет портативного архива (.zip) среди собранных файлов"; exit 1; }
 
       # Тег v<версия> создаётся на том коммите, который собирали
+      # Описание релиза: файл release-notes/<версия>.md из репозитория (если есть) + текст из поля «Описание»
+      - name: Checkout release notes
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: release-notes
+          path: src
+
+      - name: Release notes
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          EXTRA: ${{ inputs.description }}
+        run: |
+          : > notes.md
+          if [ -f "src/release-notes/$VERSION.md" ]; then
+            cat "src/release-notes/$VERSION.md" >> notes.md
+            echo "Описание взято из release-notes/$VERSION.md"
+          else
+            echo "::notice::Нет файла release-notes/$VERSION.md — в описании будет только текст из поля и список изменений GitHub"
+          fi
+          if [ -n "$EXTRA" ]; then printf '\n%s\n' "$EXTRA" >> notes.md; fi
+
       - name: Publish Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ needs.check.outputs.version }}
           target_commitish: ${{ github.sha }}
           name: Slac Launcher ${{ needs.check.outputs.version }}
-          body: ${{ inputs.description }}
+          body_path: notes.md
           generate_release_notes: true
           prerelease: ${{ inputs.prerelease }}
           files: |
