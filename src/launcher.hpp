@@ -13,9 +13,9 @@
 inline constexpr const char* kBuiltinMsClientId = "";
 
 // API-ключ CurseForge, вшитый в лаунчер: с ним каталог CurseForge работает у всех сразу.
-// В репозитории здесь пусто. При сборке на GitHub Actions шаг «CurseForge key» (build.yml) вписывает
+// В репозитории здесь пусто. При сборке на GitHub Actions шаг «Secrets into code» (build.yml) вписывает
 // сюда ключ из секрета CURSEFORGE_API_KEY — только в копию на сборочной машине, в git он не попадает.
-// Строку не меняйте: сборка ищет её в виде  kBuiltinCurseForgeKey = "";
+// Строку с пустыми кавычками ниже не меняйте: сборка ищет её как есть.
 // Ключ, введённый пользователем в настройках лаунчера, важнее встроенного.
 inline constexpr const char* kBuiltinCurseForgeKey = "";
 

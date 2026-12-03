@@ -70,6 +70,15 @@ so every build and release works with CurseForge out of the box.
 Local builds have no built-in key unless you put one there yourself (don't commit it).
 A key entered in the launcher settings always takes precedence.
 
+### Ely.by sign-in via the website
+
+"Sign in with browser" uses Ely.by OAuth2: the launcher opens the Ely.by sign-in page and receives the
+result on `http://127.0.0.1:25595/ely` (PKCE, no client secret needed). Register an application at
+[account.ely.by/dev/applications](https://account.ely.by/dev/applications) with the type
+**Desktop application** (the *Website* type does not allow loopback redirect addresses) and add its
+client id as the repository secret `ELY_CLIENT_ID` — the **Build** workflow writes it into `src/accounts.hpp`.
+Without it only the login/password sign-in is available.
+
 Targets:
 
 - `SlacLauncher` — the GUI launcher;

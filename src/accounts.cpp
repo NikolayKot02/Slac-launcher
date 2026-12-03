@@ -2,6 +2,7 @@
 
 #include <openssl/evp.h>
 
+#include <algorithm>
 #include <chrono>
 #include <iostream>
 #include <stdexcept>
@@ -38,6 +39,7 @@ void AccountStore::load(const fs::path& file) {
         acc.accessToken = a.value("accessToken", "0");
         acc.refreshToken = a.value("refreshToken", "");
         acc.clientToken = a.value("clientToken", "");
+        acc.oauth = a.value("oauth", false);
         accounts.push_back(acc);
     }
 }
@@ -50,7 +52,8 @@ void AccountStore::save() const {
                      {"uuid", a.uuid},
                      {"accessToken", a.accessToken},
                      {"refreshToken", a.refreshToken},
-                     {"clientToken", a.clientToken} });
+                     {"clientToken", a.clientToken},
+                     {"oauth", a.oauth} });
     }
     writeJson(file_, j);
 }
@@ -112,6 +115,106 @@ Account loginElyBy(const std::string& login, const std::string& password) {
     a.uuid = j["selectedProfile"]["id"].get<std::string>();
     a.accessToken = j["accessToken"].get<std::string>();
     a.clientToken = clientToken;
+    return a;
+}
+
+// ---------- Ely.by через сайт (OAuth2) ----------
+
+namespace {
+const char* ELY_OAUTH_TOKEN = "https://account.ely.by/api/oauth2/v1/token";
+const char* ELY_ACCOUNT_INFO = "https://account.ely.by/api/account/v1/info";
+const char* ELY_SCOPES = "account_info minecraft_server_session offline_access";
+
+std::string form(std::initializer_list<std::pair<const char*, std::string>> kv) {
+    std::string out;
+    for (auto& [k, v] : kv) out += (out.empty() ? "" : "&") + std::string(k) + "=" + urlEncode(v);
+    return out;
+}
+
+json elyTokenRequest(const std::string& body) {
+    auto r = httpPost(ELY_OAUTH_TOKEN, body, "application/x-www-form-urlencoded");
+    json j = json::parse(r.body, nullptr, false);
+    if (r.status != 200 || !j.is_object() || !j.contains("access_token")) {
+        std::string msg = j.is_object() ? j.value("message", j.value("error_description", j.value("error", ""))) : "";
+        if (msg.empty()) msg = "HTTP " + std::to_string(r.status);
+        throw std::runtime_error("Ely.by: " + msg);
+    }
+    return j;
+}
+
+// Ник и UUID владельца токена
+void elyFillProfile(Account& a) {
+    auto r = httpGet(ELY_ACCOUNT_INFO, {"Authorization: Bearer " + a.accessToken, "Accept: application/json"});
+    json j = json::parse(r.body, nullptr, false);
+    if (r.status != 200 || !j.is_object()) throw std::runtime_error("Ely.by: HTTP " + std::to_string(r.status));
+    a.username = j.value("username", a.username);
+    std::string uuid = j.value("uuid", a.uuid);
+    uuid.erase(std::remove(uuid.begin(), uuid.end(), '-'), uuid.end());
+    a.uuid = uuid;
+}
+}  // namespace
+
+// Десктопному приложению Ely.by client_secret не нужен (вместо него PKCE); для «веб-сайта» он обязателен
+bool elyOAuthConfigured() { return *kElyClientId != 0; }
+
+std::string elyRedirectUri() { return "http://127.0.0.1:" + std::to_string(kElyRedirectPort) + "/ely"; }
+
+namespace {
+// base64url без '=' (RFC 7636)
+std::string base64Url(const unsigned char* data, size_t len) {
+    static const char* tbl = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    std::string out;
+    int val = 0, bits = -6;
+    for (size_t i = 0; i < len; i++) {
+        val = (val << 8) + data[i];
+        bits += 8;
+        while (bits >= 0) {
+            out.push_back(tbl[(val >> bits) & 0x3F]);
+            bits -= 6;
+        }
+    }
+    if (bits > -6) out.push_back(tbl[((val << 8) >> (bits + 8)) & 0x3F]);
+    return out;
+}
+}  // namespace
+
+ElyPkce elyMakePkce() {
+    ElyPkce p;
+    p.verifier = randomHex(32);  // 64 символа [0-9a-f] — допустимо по RFC 7636 (43..128)
+    unsigned char h[EVP_MAX_MD_SIZE];
+    unsigned int len = 0;
+    EVP_Digest(p.verifier.data(), p.verifier.size(), h, &len, EVP_sha256(), nullptr);
+    p.challenge = base64Url(h, len);
+    return p;
+}
+
+std::string elyAuthorizeUrl(const std::string& state, const std::string& codeChallenge) {
+    return "https://account.ely.by/oauth2/v1?" + form({{"client_id", kElyClientId},
+                                                      {"redirect_uri", elyRedirectUri()},
+                                                      {"response_type", "code"},
+                                                      {"scope", ELY_SCOPES},
+                                                      {"state", state},
+                                                      {"code_challenge", codeChallenge},
+                                                      {"code_challenge_method", "S256"},
+                                                      {"prompt", "select_account"}});
+}
+
+Account loginElyByOAuth(const std::string& code, const std::string& codeVerifier) {
+    if (!elyOAuthConfigured()) throw std::runtime_error(tl("Вход через сайт Ely.by не настроен в этой сборке лаунчера."));
+    std::string body = form({{"client_id", kElyClientId},
+                             {"redirect_uri", elyRedirectUri()},
+                             {"grant_type", "authorization_code"},
+                             {"code", code},
+                             {"code_verifier", codeVerifier}});
+    if (*kElyClientSecret) body += "&client_secret=" + urlEncode(kElyClientSecret);
+    json t = elyTokenRequest(body);
+    Account a;
+    a.type = AccType::ElyBy;
+    a.oauth = true;
+    a.accessToken = t["access_token"].get<std::string>();
+    a.refreshToken = t.value("refresh_token", "");
+    elyFillProfile(a);
+    if (a.username.empty() || a.uuid.empty()) throw std::runtime_error(tl("Ely.by не вернул ник и UUID аккаунта"));
     return a;
 }
 
@@ -228,6 +331,28 @@ Account loginMicrosoft(const std::string& clientId,
 void refreshAccount(Account& a, const std::string& msClientId) {
     if (a.type == AccType::Offline) return;
 
+    if (a.type == AccType::ElyBy && a.oauth) {
+        // вход через сайт: обновляем токен по refresh_token (токен Ely.by живёт недолго)
+        if (a.refreshToken.empty()) throw std::runtime_error(tl("Ely.by: сессия истекла, войдите заново (") + std::string("no refresh_token)"));
+        json t;
+        try {
+            std::string body = form({{"client_id", kElyClientId},
+                                     {"scope", ELY_SCOPES},
+                                     {"grant_type", "refresh_token"},
+                                     {"refresh_token", a.refreshToken}});
+            if (*kElyClientSecret) body += "&client_secret=" + urlEncode(kElyClientSecret);
+            t = elyTokenRequest(body);
+        } catch (const std::exception& e) {
+            throw std::runtime_error(tl("Ely.by: сессия истекла, войдите заново (") + std::string(e.what()) + ")");
+        }
+        a.accessToken = t["access_token"].get<std::string>();
+        a.refreshToken = t.value("refresh_token", a.refreshToken);
+        try {
+            elyFillProfile(a);  // ник мог поменяться
+        } catch (const std::exception&) {
+        }
+        return;
+    }
     if (a.type == AccType::ElyBy) {
         auto v = httpPostJson(std::string(ELY_AUTH) + "/validate", { {"accessToken", a.accessToken} });
         if (v.status == 200 || v.status == 204) return;

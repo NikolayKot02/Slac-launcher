@@ -112,29 +112,37 @@ jobs:
           Write-Host "Версия: $v"
           "version=$v" >> $env:GITHUB_OUTPUT
 
-      # Ключ CurseForge из секрета репозитория (Settings → Secrets and variables → Actions → CURSEFORGE_API_KEY)
-      # вписывается в код перед сборкой: kBuiltinCurseForgeKey в src/launcher.hpp. В git ключ не попадает —
-      # меняется только копия файла на сборочной машине. Нет секрета — лаунчер соберётся без ключа.
-      - name: CurseForge key
+      # Секреты репозитория (Settings → Secrets and variables → Actions) вписываются в код перед сборкой.
+      # В git они не попадают — меняется только копия файлов на сборочной машине. Нет секрета — пропускается.
+      #   CURSEFORGE_API_KEY  -> kBuiltinCurseForgeKey в src/launcher.hpp
+      #   ELY_CLIENT_ID       -> kElyClientId в src/accounts.hpp      (вход в Ely.by через сайт)
+      #   ELY_CLIENT_SECRET   -> kElyClientSecret в src/accounts.hpp  (необязательно: десктопному приложению Ely.by не нужен)
+      - name: Secrets into code
         shell: pwsh
         env:
           CF_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+          ELY_ID: ${{ secrets.ELY_CLIENT_ID }}
+          ELY_SECRET: ${{ secrets.ELY_CLIENT_SECRET }}
         run: |
           $q = [char]34   # "
           $a = [char]39   # '
-          $k = ($env:CF_KEY -replace '\s', '').Trim($q, $a)
-          if (-not $k) {
-            Write-Host "::warning::Секрет CURSEFORGE_API_KEY не задан — лаунчер соберётся без встроенного ключа CurseForge"
-            exit 0
+          function Set-CodeSecret([string]$value, [string]$file, [string]$name, [string]$label) {
+            $v = ($value -replace '\s', '').Trim($q, $a)
+            if (-not $v) {
+              Write-Host "::warning::Секрет для $label не задан — пропускаю ($name останется пустым)"
+              return
+            }
+            if ($v.Contains($q) -or $v.Contains('\')) { throw "В секрете для $label есть недопустимые символы" }
+            $empty = $name + ' = ' + $q + $q + ';'
+            $text = [System.IO.File]::ReadAllText($file)
+            if (-not $text.Contains($empty)) { throw "Не найдена строка $empty в $file" }
+            $text = $text.Replace($empty, $name + ' = ' + $q + $v + $q + ';')
+            [System.IO.File]::WriteAllText($file, $text, (New-Object System.Text.UTF8Encoding $false))
+            Write-Host "$label вписан в код (длина $($v.Length))"
           }
-          if ($k.Contains($q) -or $k.Contains('\')) { throw "В секрете CURSEFORGE_API_KEY есть недопустимые символы" }
-          $file = 'src/launcher.hpp'
-          $empty = 'kBuiltinCurseForgeKey = ' + $q + $q + ';'
-          $text = [System.IO.File]::ReadAllText($file)
-          if (-not $text.Contains($empty)) { throw "Не найдена строка $empty в $file" }
-          $text = $text.Replace($empty, 'kBuiltinCurseForgeKey = ' + $q + $k + $q + ';')
-          [System.IO.File]::WriteAllText($file, $text, (New-Object System.Text.UTF8Encoding $false))
-          Write-Host "Ключ CurseForge вписан в код (длина $($k.Length), начинается с `$2a`$: $($k.StartsWith('$2a$')))"
+          Set-CodeSecret $env:CF_KEY 'src/launcher.hpp' 'kBuiltinCurseForgeKey' 'CurseForge API-ключ'
+          Set-CodeSecret $env:ELY_ID 'src/accounts.hpp' 'kElyClientId' 'Ely.by client_id'
+          Set-CodeSecret $env:ELY_SECRET 'src/accounts.hpp' 'kElyClientSecret' 'Ely.by client_secret'
 
       # vcpkg уже установлен на раннере (VCPKG_INSTALLATION_ROOT); зависимости берутся из vcpkg.json.
       - name: Configure

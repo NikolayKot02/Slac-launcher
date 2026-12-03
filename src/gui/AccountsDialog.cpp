@@ -15,8 +15,12 @@
 #include <QRegularExpressionValidator>
 #include <QSettings>
 #include <QTimer>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QUrl>
+#include <QUrlQuery>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <atomic>
 #include <memory>
 
@@ -265,9 +269,38 @@ void AccountsDialog::addOffline() {
 // Ely.by
 
 void AccountsDialog::addEly() {
+    const bool web = elyOAuthConfigured();
     SmallDialog sd(this, T("Аккаунт Ely.by"),
-        T("Войдите логином (или e-mail) и паролем от Ely.by. Если включена двухфакторная "
-        "защита, введите пароль в формате  пароль:код."));
+        web ? T("Нажмите «Войти через браузер»: откроется сайт Ely.by. Войдите там и подтвердите вход — "
+                "лаунчер сам добавит аккаунт.")
+            : T("Войдите логином (или e-mail) и паролем от Ely.by. Если включена двухфакторная "
+                "защита, введите пароль в формате  пароль:код."));
+
+    // ---- вход через сайт (OAuth2) ----
+    QPushButton* browserBtn = nullptr;
+    QLabel* webStatus = nullptr;
+    QPushButton* passwordLink = nullptr;
+    QWidget* passwordBox = new QWidget;
+    auto* pv = new QVBoxLayout(passwordBox);
+    pv->setContentsMargins(0, 0, 0, 0);
+    pv->setSpacing(8);
+    if (web) {
+        browserBtn = new QPushButton(T("Войти через браузер"));
+        browserBtn->setProperty("variant", "primary");
+        browserBtn->setMinimumHeight(42);
+        webStatus = makeLabel("", "small");
+        webStatus->setWordWrap(true);
+        passwordLink = new QPushButton(T("Войти логином и паролем"));
+        passwordLink->setFlat(true);
+        passwordLink->setCursor(Qt::PointingHandCursor);
+        passwordLink->setStyleSheet("QPushButton { border: none; background: transparent; color: #8b9bff; text-align: left; padding: 2px 0; }");
+        sd.body->addWidget(browserBtn);
+        sd.body->addWidget(webStatus);
+        sd.body->addWidget(passwordLink);
+        passwordBox->hide();
+    }
+    sd.body->addWidget(passwordBox);
+
     auto* login = new QLineEdit;
     login->setPlaceholderText(T("Логин или e-mail"));
     auto* pass = new QLineEdit;
@@ -280,8 +313,8 @@ void AccountsDialog::addEly() {
     progress->setRange(0, 0);
     progress->setTextVisible(false);
     progress->hide();
-    sd.body->addWidget(login);
-    sd.body->addWidget(pass);
+    pv->addWidget(login);
+    pv->addWidget(pass);
     sd.body->addWidget(error);
     sd.body->addWidget(progress);
 
@@ -290,9 +323,119 @@ void AccountsDialog::addEly() {
     ok->setProperty("variant", "primary");
     sd.buttons->addWidget(cancel);
     sd.buttons->addWidget(ok);
+    ok->setVisible(!web);  // кнопка нужна только для входа по паролю
 
     auto result = std::make_shared<Account>();
     QDialog* dlg = sd.dlg;
+
+    if (web) {
+        connect(passwordLink, &QPushButton::clicked, dlg, [passwordBox, passwordLink, ok, login] {
+            passwordBox->show();
+            passwordLink->hide();
+            ok->show();
+            login->setFocus();
+        });
+
+        // Локальный адрес 127.0.0.1:25595, на который Ely.by вернёт браузер после входа
+        const QString state = qs(randomHex(16));
+        const ElyPkce pkce = elyMakePkce();  // одна пара на это окно входа
+        auto servers = std::make_shared<std::vector<QTcpServer*>>();
+        auto stopServers = [servers] {
+            for (auto* s : *servers) s->close();
+        };
+        auto finish = [this, dlg, error, progress, browserBtn, webStatus, result, pkce](const std::string& code) {
+            webStatus->setText(T("Вход подтверждён. Получаю данные аккаунта..."));
+            progress->show();
+            browserBtn->setEnabled(false);
+            runAsync(
+                dlg, [code, result, pkce]() { *result = loginElyByOAuth(code, pkce.verifier); },
+                [dlg, error, progress, browserBtn, webStatus](const QString& err) {
+                    progress->hide();
+                    browserBtn->setEnabled(true);
+                    // вернуть окно лаунчера на передний план (из браузера)
+                    dlg->raise();
+                    dlg->activateWindow();
+                    QApplication::alert(dlg);
+                    if (!err.isEmpty()) {
+                        webStatus->clear();
+                        error->setText(err);
+                        error->show();
+                        return;
+                    }
+                    dlg->accept();
+                });
+        };
+        auto onConnection = [dlg, state, stopServers, finish, webStatus, error](QTcpServer* server) {
+            while (QTcpSocket* sock = server->nextPendingConnection()) {
+                connect(sock, &QTcpSocket::readyRead, dlg, [sock, state, stopServers, finish, webStatus, error] {
+                    const QByteArray req = sock->peek(8192);
+                    if (!req.contains("\r\n")) return;  // ждём первую строку запроса
+                    sock->readAll();
+                    // "GET /ely?code=...&state=... HTTP/1.1"
+                    const QList<QByteArray> parts = req.left(req.indexOf("\r\n")).split(' ');
+                    const QUrl url(QStringLiteral("http://localhost") + QString::fromLatin1(parts.size() > 1 ? parts[1] : QByteArray("/")));
+                    const QUrlQuery q(url);
+                    const bool ours = url.path() == "/ely";
+                    const QString code = q.queryItemValue("code"), st = q.queryItemValue("state"),
+                                  err = q.queryItemValue("error");
+                    const bool success = ours && !code.isEmpty() && st == state;
+
+                    const QString title = success ? T("Вход выполнен") : T("Вход не выполнен");
+                    const QString text = success ? T("Можно закрыть эту вкладку и вернуться в Slac Launcher.")
+                                                 : T("Вернитесь в Slac Launcher и попробуйте ещё раз.");
+                    const QByteArray html =
+                        QString("<!doctype html><html><head><meta charset=\"utf-8\"><title>Slac Launcher</title>"
+                                "<style>body{background:#12141c;color:#ebeff8;font-family:Segoe UI,Arial,sans-serif;"
+                                "display:flex;align-items:center;justify-content:center;height:100vh;margin:0}"
+                                "div{background:#1b1f2b;border:1px solid #2c3246;border-radius:16px;padding:36px 48px;"
+                                "text-align:center}h1{margin:0 0 10px;font-size:26px}p{color:#aab4cb;margin:0}</style>"
+                                "</head><body><div><h1>%1</h1><p>%2</p></div></body></html>")
+                            .arg(title.toHtmlEscaped(), text.toHtmlEscaped())
+                            .toUtf8();
+                    sock->write((ours ? QByteArray("HTTP/1.1 200 OK\r\n") : QByteArray("HTTP/1.1 404 Not Found\r\n")) +
+                                "Content-Type: text/html; charset=utf-8\r\nConnection: close\r\nContent-Length: " +
+                                QByteArray::number(html.size()) + "\r\n\r\n" + html);
+                    sock->disconnectFromHost();
+                    if (!ours) return;  // например /favicon.ico
+
+                    if (success) {
+                        stopServers();
+                        finish(ss(code));
+                    } else if (!err.isEmpty()) {
+                        webStatus->clear();
+                        error->setText(err == "access_denied" ? T("Вход отменён на сайте Ely.by.")
+                                                              : QStringLiteral("Ely.by: ") + err);
+                        error->show();
+                    }
+                });
+                connect(sock, &QTcpSocket::disconnected, sock, &QObject::deleteLater);
+            }
+        };
+        connect(browserBtn, &QPushButton::clicked, dlg, [dlg, servers, state, pkce, onConnection, webStatus, error] {
+            error->hide();
+            if (servers->empty() || !std::any_of(servers->begin(), servers->end(), [](QTcpServer* s) { return s->isListening(); })) {
+                for (auto* s : *servers) s->deleteLater();
+                servers->clear();
+                for (const QHostAddress& addr : {QHostAddress(QHostAddress::LocalHost)}) {  // 127.0.0.1
+                    auto* s = new QTcpServer(dlg);
+                    if (s->listen(addr, static_cast<quint16>(kElyRedirectPort))) {
+                        connect(s, &QTcpServer::newConnection, dlg, [s, onConnection] { onConnection(s); });
+                        servers->push_back(s);
+                    } else {
+                        s->deleteLater();
+                    }
+                }
+                if (servers->empty()) {
+                    error->setText(QString(T("Порт %1 занят — закройте другую копию лаунчера и попробуйте ещё раз."))
+                                       .arg(kElyRedirectPort));
+                    error->show();
+                    return;
+                }
+            }
+            QDesktopServices::openUrl(QUrl(qs(elyAuthorizeUrl(ss(state), pkce.challenge))));
+            webStatus->setText(T("Браузер открыт. Войдите на Ely.by и подтвердите вход — аккаунт добавится сам."));
+        });
+    }
     auto doLogin = [this, dlg, login, pass, error, progress, ok, result]() {
         if (login->text().trimmed().isEmpty() || pass->text().isEmpty()) {
             error->setText(T("Введите логин и пароль."));

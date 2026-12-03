@@ -12,7 +12,7 @@ endif()
 find_package(CURL REQUIRED)
 find_package(OpenSSL REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
-find_package(Qt6 REQUIRED COMPONENTS Widgets)
+find_package(Qt6 REQUIRED COMPONENTS Widgets Network)
 # WebP: у Qt нет встроенного декодера, а иконки Modrinth часто в .webp
 find_package(WebP CONFIG QUIET)
 
@@ -76,7 +76,7 @@ add_executable(SlacLauncher WIN32
 if(WIN32)
     target_sources(SlacLauncher PRIVATE resources/app.rc)
 endif()
-target_link_libraries(SlacLauncher PRIVATE slac_core Qt6::Widgets)
+target_link_libraries(SlacLauncher PRIVATE slac_core Qt6::Widgets Qt6::Network)
 if(WebP_FOUND)
     target_link_libraries(SlacLauncher PRIVATE WebP::webp)
     target_compile_definitions(SlacLauncher PRIVATE SLAC_HAS_WEBP)
