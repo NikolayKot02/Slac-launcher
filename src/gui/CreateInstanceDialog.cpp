@@ -3,7 +3,13 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDate>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QPointer>
+#include <QStandardPaths>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -21,6 +27,8 @@
 
 #include "Async.h"
 #include "Common.h"
+#include "modpack.hpp"
+#include "ProgressDialog.h"
 
 namespace {
 enum LoaderId { L_None = 0, L_NeoForge = 1, L_Forge = 2, L_Fabric = 3, L_Quilt = 4 };
@@ -48,6 +56,26 @@ CreateInstanceDialog::CreateInstanceDialog(Launcher& launcher, QWidget* parent)
     auto* outer = new QVBoxLayout(this);
     outer->setContentsMargins(26, 22, 26, 20);
     outer->setSpacing(12);
+
+    // ---------- вкладки: новая сборка / импорт ----------
+    auto* tabs = new QHBoxLayout;
+    tabs->setSpacing(6);
+    auto* tabNew = new QPushButton(T("Новая сборка"));
+    auto* tabImport = new QPushButton(T("Импорт"));
+    auto* tabGroup = new QButtonGroup(this);
+    int tabId = 0;
+    for (auto* b : {tabNew, tabImport}) {
+        b->setProperty("variant", "tab");
+        b->setCheckable(true);
+        b->setMinimumHeight(36);
+        b->setMinimumWidth(150);
+        tabGroup->addButton(b, tabId++);
+        tabs->addWidget(b);
+    }
+    tabs->addStretch();
+    tabNew->setChecked(true);
+    outer->addLayout(tabs);
+    modeStack_ = new QStackedWidget;
 
     content_ = new QWidget;
     auto* root = new QVBoxLayout(content_);
@@ -178,7 +206,11 @@ CreateInstanceDialog::CreateInstanceDialog(Launcher& launcher, QWidget* parent)
     low->addWidget(lowRightWrap);
     root->addLayout(low, 2);
 
-    outer->addWidget(content_, 1);
+    modeStack_->addWidget(content_);
+    modeStack_->addWidget(buildImportPage());
+    outer->addWidget(modeStack_, 1);
+    tabGroup_ = tabGroup;
+    connect(tabGroup, &QButtonGroup::idClicked, this, [this](int id) { setMode(id); });
 
     // ---------- низ ----------
     auto* bottom = new QHBoxLayout;
@@ -382,6 +414,10 @@ void CreateInstanceDialog::fillLoaderVersions() {
 // ---------------------------------------------------------------------------
 
 void CreateInstanceDialog::submit() {
+    if (modeStack_->currentIndex() == 1) {
+        submitImport();
+        return;
+    }
     const QString name = nameEdit_->text().trimmed();
     const QString mc = selectedMc();
     const QString loader = selectedLoader();
@@ -437,8 +473,188 @@ void CreateInstanceDialog::submit() {
 void CreateInstanceDialog::reject() {
     if (installing_) {  // Esc / «Отмена» во время загрузки = отменить загрузку
         L.cancelDownload();
+        *importCancel_ = true;
         statusLabel_->setText(T("Отменяю..."));
         return;
     }
     QDialog::reject();
+}
+
+// ---------------------------------------------------------------------------
+// Импорт: сборка из файла Modrinth (.mrpack), CurseForge (.zip) или Slac Launcher (.slacpack)
+
+QWidget* CreateInstanceDialog::buildImportPage() {
+    auto* page = new QWidget;
+    auto* v = new QVBoxLayout(page);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(8);
+    auto* hint = makeLabel(T("Выберите файл сборки: Modrinth (.mrpack), CurseForge (.zip) или Slac Launcher (.slacpack). "
+                             "Лаунчер сам поставит нужную версию Minecraft и загрузчик и скачает моды."),
+                           "muted");
+    hint->setWordWrap(true);
+    v->addWidget(hint);
+    v->addSpacing(6);
+
+    v->addWidget(makeLabel(T("Файл сборки"), "muted"));
+    auto* row = new QHBoxLayout;
+    importPath_ = new QLineEdit;
+    importPath_->setPlaceholderText(T("Путь к файлу .mrpack, .zip или .slacpack"));
+    auto* browse = new QPushButton(T("Обзор..."));
+    row->addWidget(importPath_, 1);
+    row->addWidget(browse);
+    v->addLayout(row);
+
+    importInfo_ = makeLabel("", "small");
+    importInfo_->setWordWrap(true);
+    v->addWidget(importInfo_);
+    v->addSpacing(6);
+
+    v->addWidget(makeLabel(T("Название сборки"), "muted"));
+    importName_ = new QLineEdit;
+    importName_->setPlaceholderText(T("Название сборки"));
+    v->addWidget(importName_);
+    v->addStretch();
+
+    connect(browse, &QPushButton::clicked, this, [this] {
+        const QString start = importPath_->text().isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::DownloadLocation)
+                                                            : QFileInfo(importPath_->text()).absolutePath();
+        const QString f = QFileDialog::getOpenFileName(
+            this, T("Файл сборки"), start,
+            T("Сборки (*.mrpack *.zip *.slacpack);;Modrinth (*.mrpack);;CurseForge (*.zip);;Slac Launcher (*.slacpack);;Все файлы (*)"));
+        if (f.isEmpty()) return;
+        importPath_->setText(QDir::toNativeSeparators(f));
+        readImportFile();
+    });
+    connect(importPath_, &QLineEdit::editingFinished, this, [this] { readImportFile(); });
+    connect(importName_, &QLineEdit::textEdited, this, [this] { importNameEdited_ = true; });
+    return page;
+}
+
+// Читает описание сборки из файла и подставляет название
+void CreateInstanceDialog::readImportFile() {
+    const QString path = importPath_->text().trimmed();
+    if (path.isEmpty()) {
+        importInfo_->clear();
+        return;
+    }
+    try {
+        const PackInfo info = readPackInfo(fs::path(path.toStdWString()));
+        const QString fmt = info.format == PackFormat::Modrinth   ? QStringLiteral("Modrinth")
+                            : info.format == PackFormat::CurseForge ? QStringLiteral("CurseForge")
+                                                                    : QStringLiteral("Slac Launcher");
+        QString text = fmt + QStringLiteral("  •  Minecraft ") + qs(info.mcVersion) + QStringLiteral("  •  ") + loaderName(info.loader);
+        if (!info.loaderVersion.empty()) text += " " + qs(info.loaderVersion);
+        if (!info.version.empty()) text += QStringLiteral("  •  ") + T("версия ") + qs(info.version);
+        importInfo_->setStyleSheet("");
+        importInfo_->setText(text);
+        if (!importNameEdited_ || importName_->text().trimmed().isEmpty())
+            importName_->setText(info.name.empty() ? QFileInfo(path).completeBaseName() : qs(info.name));
+    } catch (const std::exception& e) {
+        importInfo_->setStyleSheet("color: #ff6b70;");
+        importInfo_->setText(qs(e.what()));
+    }
+}
+
+void CreateInstanceDialog::submitImport() {
+    const QString path = importPath_->text().trimmed();
+    const QString name = importName_->text().trimmed();
+    if (path.isEmpty() || !QFileInfo::exists(path)) {
+        QMessageBox::warning(this, T("Импорт сборки"), T("Выберите файл сборки."));
+        return;
+    }
+    if (name.isEmpty() || name.contains(QRegularExpression("[\\/:*?\"<>|]")) || name.endsWith('.')) {
+        QMessageBox::warning(this, T("Импорт сборки"),
+                             T("Название не должно быть пустым и содержать символы  \\ / : * ? \" < > |"));
+        return;
+    }
+    for (auto& in : L.listInstances())
+        if (qs(in.name).compare(name, Qt::CaseInsensitive) == 0) {
+            QMessageBox::warning(this, T("Импорт сборки"), T("Сборка с таким названием уже есть — выберите другое."));
+            return;
+        }
+
+    installing_ = true;
+    *importCancel_ = false;
+    setBusy(true, T("Импортирую сборку..."));
+    modeStack_->setEnabled(false);
+    QPointer<CreateInstanceDialog> self(this);
+    auto post = [self](const std::string& msg) {
+        const QString q = qs(msg);
+        QMetaObject::invokeMethod(
+            QCoreApplication::instance(),
+            [self, q] {
+                if (self) self->statusLabel_->setText(q);
+            },
+            Qt::QueuedConnection);
+    };
+    auto res = std::make_shared<PackImportResult>();
+    auto cancel = importCancel_;
+    // окно с процентами, как при скачивании: «Импорт сборки», скорость, сколько осталось, «Отмена»
+    QPointer<ProgressDialog> progressDlg = new ProgressDialog(this);
+    progressDlg->setTitle(T("Импорт сборки"));
+    connect(progressDlg, &ProgressDialog::cancelRequested, this, [this] {
+        *importCancel_ = true;
+        L.cancelDownload();
+    });
+    progressDlg->show();
+    auto onProgress = [progressDlg](long long done, long long total, const std::string& stage) {
+        const QString q = qs(stage);
+        QMetaObject::invokeMethod(
+            QCoreApplication::instance(),
+            [progressDlg, done, total, q] {
+                if (progressDlg) progressDlg->setProgress(done, total, q);
+            },
+            Qt::QueuedConnection);
+    };
+    const ModApi api{L.curseforgeKey()};
+    const fs::path file(path.toStdWString());
+    Launcher* launcher = &L;
+    runAsync(
+        this,
+        [launcher, file, name, api, post, res, cancel, onProgress]() {
+            *res = importPack(*launcher, file, ss(name), api, post, cancel.get(), onProgress);
+        },
+        [this, res, name, progressDlg](const QString& err) {
+            if (progressDlg) {
+                progressDlg->hide();  // hide, а не close: close считался бы отменой
+                progressDlg->deleteLater();
+            }
+            installing_ = false;
+            setBusy(false);
+            modeStack_->setEnabled(true);
+            if (err == QString::fromUtf8(kCancelled)) {
+                statusLabel_->setText(T("Импорт отменён, сборка не создана"));
+                return;
+            }
+            if (!err.isEmpty()) {
+                statusLabel_->setText(T("Ошибка"));
+                QMessageBox::critical(this, T("Импорт сборки"), err);
+                return;
+            }
+            if (!res->skipped.empty()) {
+                QStringList lines;
+                for (auto& s : res->skipped) lines << qs(s);
+                QMessageBox::warning(this, T("Импорт сборки"),
+                                     T("Сборка создана, но некоторые файлы не скачались — поставьте их вручную:\n\n") +
+                                         lines.mid(0, 15).join("\n"));
+            }
+            created_ = name;
+            accept();
+        });
+}
+
+// 0 — новая сборка, 1 — импорт
+void CreateInstanceDialog::setMode(int id) {
+    if (auto* b = tabGroup_->button(id)) b->setChecked(true);
+    modeStack_->setCurrentIndex(id);
+    okBtn_->setText(id == 1 ? T("Импортировать") : T("Создать"));
+    setWindowTitle(id == 1 ? T("Импорт сборки") : T("Новая сборка"));
+}
+
+// Открыть сразу вкладку «Импорт» с выбранным файлом (перетащили файл в лаунчер или открыли через него)
+void CreateInstanceDialog::startImport(const QString& file) {
+    setMode(1);
+    importPath_->setText(QDir::toNativeSeparators(file));
+    importNameEdited_ = false;
+    readImportFile();
 }

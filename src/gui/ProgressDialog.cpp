@@ -33,7 +33,8 @@ ProgressDialog::ProgressDialog(QWidget* parent) : QDialog(parent) {
     root->setContentsMargins(28, 24, 28, 22);
     root->setSpacing(10);
 
-    root->addWidget(makeLabel(T("Загрузка файлов"), "h2"));
+    heading_ = makeLabel(T("Загрузка файлов"), "h2");
+    root->addWidget(heading_);
     stage_ = makeLabel(T("Подготовка..."), "muted");
     root->addWidget(stage_);
 
@@ -87,4 +88,9 @@ void ProgressDialog::setProgress(long long done, long long total, const QString&
         info += T("   •   осталось ~") + formatTime(static_cast<qint64>((total - done) / speed));
     }
     details_->setText(info);
+}
+
+void ProgressDialog::setTitle(const QString& title) {
+    setWindowTitle(title);
+    heading_->setText(title);
 }

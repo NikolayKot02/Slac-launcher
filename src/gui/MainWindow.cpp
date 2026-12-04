@@ -17,6 +17,11 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QStackedWidget>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QFileInfo>
+#include <QMimeData>
+#include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -33,6 +38,7 @@
 #include "mods.hpp"
 #include "SettingsDialog.h"
 #include "UpdateDialog.h"
+#include "ExportDialog.h"
 #include "updater.hpp"
 
 namespace {
@@ -75,6 +81,7 @@ MainWindow::MainWindow(Launcher& launcher, QWidget* parent) : QMainWindow(parent
     setWindowTitle(QStringLiteral("Slac Launcher ") + QString::fromUtf8(kAppVersion));
     resize(1040, 680);
     setMinimumSize(880, 580);
+    setAcceptDrops(true);  // файл сборки можно перетащить в окно — откроется импорт
     buildUi();
 
     // Прогресс из рабочих потоков -> в поток интерфейса
@@ -112,6 +119,9 @@ MainWindow::MainWindow(Launcher& launcher, QWidget* parent) : QMainWindow(parent
 
     reload();
     refreshAccountChip();
+
+    // Тихая проверка обновлений через пару секунд после запуска: если есть новая версия — то же окно, что у кнопки
+    QTimer::singleShot(2500, this, [this] { checkUpdates(true); });
 }
 
 void MainWindow::buildUi() {
@@ -243,11 +253,14 @@ void MainWindow::buildUi() {
     consoleBtn = new QPushButton(T("Консоль"));
     consoleBtn->setMinimumHeight(40);
     folderBtn = new QPushButton(T("Папка"));
+    exportBtn = new QPushButton(T("Экспорт"));
+    exportBtn->setToolTip(T("Сохранить сборку в файл Modrinth, CurseForge или Slac Launcher"));
     deleteBtn = new QPushButton(T("Удалить"));
     deleteBtn->setProperty("variant", "danger");
     row->addWidget(instSettingsBtn);
     row->addWidget(consoleBtn);
     row->addWidget(folderBtn);
+    row->addWidget(exportBtn);
     row->addStretch();
     row->addWidget(deleteBtn);
     cv->addLayout(row);
@@ -278,6 +291,7 @@ void MainWindow::buildUi() {
     connect(instSettingsBtn, &QPushButton::clicked, this, [this] { openInstanceSettings(); });
     connect(consoleBtn, &QPushButton::clicked, this, [this] { openInstanceSettings(InstanceDialog::Console); });
     connect(folderBtn, &QPushButton::clicked, this, [this] { openFolder(); });
+    connect(exportBtn, &QPushButton::clicked, this, [this] { openExport(); });
     connect(deleteBtn, &QPushButton::clicked, this, [this] { deleteInstance(); });
     connect(list, &QListWidget::currentItemChanged, this, [this] { updateDetails(); });
     connect(list, &QListWidget::itemDoubleClicked, this, [this] { play(); });
@@ -380,6 +394,7 @@ void MainWindow::setState(State s, const QString& text) {
     stopBtn->setEnabled(prep || run);
     stopBtn->setText(prep ? T("Отменить") : T("Остановить"));
     folderBtn->setEnabled(!prep);
+    exportBtn->setEnabled(!prep);
     deleteBtn->setEnabled(idle);
     playBtn->setEnabled(idle);
     playBtn->setText(run ? T("Игра запущена") : prep ? T("Подготовка...") : T("Играть"));
@@ -421,8 +436,9 @@ void MainWindow::openAccounts() {
     refreshAccountChip();
 }
 
-void MainWindow::openCreate() {
+void MainWindow::openCreate(const QString& importFile) {
     CreateInstanceDialog dlg(L, this);
+    if (!importFile.isEmpty()) dlg.startImport(importFile);
     if (dlg.exec() == QDialog::Accepted) {
         reload(dlg.createdName());
         statusLabel->setText(T("Сборка создана: ") + dlg.createdName());
@@ -622,6 +638,8 @@ void MainWindow::showInstanceMenu(const QPoint& pos) {
     playA->setEnabled(state_ == State::Idle);
     QAction* settingsA = menu.addAction(T("Настройки"));
     QAction* folderA = menu.addAction(T("Папка"));
+    QAction* exportA = menu.addAction(T("Экспорт..."));
+    exportA->setEnabled(state_ != State::Preparing);
     menu.addSeparator();
     QAction* renameA = menu.addAction(T("Переименовать..."));
     renameA->setEnabled(!busyThis && state_ != State::Preparing);
@@ -632,6 +650,7 @@ void MainWindow::showInstanceMenu(const QPoint& pos) {
     if (chosen == playA) play();
     else if (chosen == settingsA) openInstanceSettings();
     else if (chosen == folderA) openFolder();
+    else if (chosen == exportA) openExport();
     else if (chosen == renameA) renameInstance();
     else if (chosen == deleteA) deleteInstance();
 }
@@ -675,31 +694,102 @@ void MainWindow::renameInstance() {
     if (reopenPage >= 0) openInstanceWindow(in, reopenPage);
 }
 
-// Кнопка «Обновления»: смотрим последний релиз на GitHub
-void MainWindow::checkUpdates() {
+// Кнопка «Обновления» и тихая проверка при запуске (silent): смотрим последний релиз на GitHub.
+// При тихой проверке окна «нет обновлений» / «ошибка» не показываются — только окно с новой версией.
+void MainWindow::checkUpdates(bool silent) {
     if (checkingUpdates_) return;
     checkingUpdates_ = true;
     updateBtn->setEnabled(false);
-    statusLabel->setText(T("Проверяю обновления..."));
+    if (!silent) statusLabel->setText(T("Проверяю обновления..."));
     auto rel = std::make_shared<ReleaseInfo>();
     runAsync(
         this, [rel]() { *rel = fetchLatestRelease(kUpdateRepo); },
-        [this, rel](const QString& err) {
+        [this, rel, silent](const QString& err) {
             checkingUpdates_ = false;
             updateBtn->setEnabled(true);
             if (!err.isEmpty()) {
+                if (silent) return;  // нет сети и т.п. — при запуске молчим
                 statusLabel->setText(T("Не удалось проверить обновления"));
                 QMessageBox::warning(this, T("Обновления"), T("Не удалось проверить обновления:\n\n") + err);
                 return;
             }
             if (!isNewerVersion(rel->version, kAppVersion)) {
+                if (silent) return;
                 statusLabel->setText(T("Обновлений нет"));
                 QMessageBox::information(this, T("Обновления"),
                                          QString(T("У вас последняя версия лаунчера (%1).")).arg(QString::fromUtf8(kAppVersion)));
                 return;
             }
             statusLabel->setText(QString(T("Доступна новая версия %1")).arg(qs(rel->version)));
-            UpdateDialog dlg(*rel, state_ == State::Idle, this);
-            dlg.exec();
+            showUpdateDialog(*rel);
         });
+}
+
+// Окно обновления. Если сейчас открыто другое модальное окно (настройки, создание сборки...),
+// ждём, пока его закроют, чтобы не вылезать поверх.
+void MainWindow::showUpdateDialog(const ReleaseInfo& rel) {
+    if (QApplication::activeModalWidget()) {
+        QPointer<MainWindow> self(this);
+        QTimer::singleShot(3000, this, [self, rel] {
+            if (self) self->showUpdateDialog(rel);
+        });
+        return;
+    }
+    UpdateDialog dlg(rel, state_ == State::Idle, this);
+    dlg.exec();
+}
+
+// Экспорт выбранной сборки в файл
+void MainWindow::openExport() {
+    const int idx = currentIndex();
+    if (idx < 0) return;
+    ExportDialog dlg(L, instances[static_cast<size_t>(idx)], this);
+    dlg.exec();
+}
+
+// ---------- перетаскивание файла сборки в окно ----------
+
+QString MainWindow::packFromDrop(const QMimeData* mime) const {
+    if (!mime || !mime->hasUrls()) return {};
+    for (const QUrl& u : mime->urls()) {
+        if (!u.isLocalFile()) continue;
+        const QString f = u.toLocalFile();
+        for (const char* ext : {".mrpack", ".zip", ".slacpack"})
+            if (f.endsWith(QString::fromLatin1(ext), Qt::CaseInsensitive) && QFileInfo(f).isFile()) return f;
+    }
+    return {};
+}
+
+void MainWindow::dragEnterEvent(QDragEnterEvent* e) {
+    if (state_ == State::Preparing || packFromDrop(e->mimeData()).isEmpty()) return;
+    e->acceptProposedAction();
+    statusBeforeDrag_ = statusLabel->text();
+    statusLabel->setText(T("Отпустите файл, чтобы импортировать сборку"));
+}
+
+void MainWindow::dragLeaveEvent(QDragLeaveEvent* e) {
+    statusLabel->setText(statusBeforeDrag_);
+    QMainWindow::dragLeaveEvent(e);
+}
+
+void MainWindow::dropEvent(QDropEvent* e) {
+    const QString file = packFromDrop(e->mimeData());
+    statusLabel->setText(statusBeforeDrag_);
+    if (file.isEmpty()) return;
+    e->acceptProposedAction();
+    // открываем окно уже после того, как Windows завершит перетаскивание
+    QTimer::singleShot(0, this, [this, file] { openImport(file); });
+}
+
+void MainWindow::openImport(const QString& file) {
+    if (state_ == State::Preparing) return;
+    // если открыто другое окно (настройки и т.п.), окно импорта подождёт его закрытия
+    if (QApplication::activeModalWidget()) {
+        QTimer::singleShot(500, this, [this, file] { openImport(file); });
+        return;
+    }
+    if (isMinimized()) showNormal();
+    raise();
+    activateWindow();
+    openCreate(file);
 }

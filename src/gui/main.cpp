@@ -3,6 +3,7 @@
 #include <QFont>
 #include <QIcon>
 #include <QLibraryInfo>
+#include <QTimer>
 #include <QTranslator>
 #include <QMessageBox>
 #include <QStandardPaths>
@@ -65,6 +66,13 @@ int main(int argc, char** argv) {
         applyQtTranslation(qs(currentLanguage()));  // стандартные кнопки Qt
         MainWindow window(launcher);
         window.show();
+        // Лаунчер открыли с файлом сборки («Открыть с помощью» или перетащили на ярлык) — сразу импорт
+        for (const QString& arg : QCoreApplication::arguments().mid(1))
+            if (arg.endsWith(".mrpack", Qt::CaseInsensitive) || arg.endsWith(".zip", Qt::CaseInsensitive) ||
+                arg.endsWith(".slacpack", Qt::CaseInsensitive)) {
+                QTimer::singleShot(300, &window, [&window, arg] { window.openImport(arg); });
+                break;
+            }
 
         auto changed = std::make_shared<bool>(false);
         runAsync(

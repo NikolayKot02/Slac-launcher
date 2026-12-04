@@ -10,11 +10,14 @@
 // установка (моды — с обязательными зависимостями), список установленного и обновления.
 
 enum class ModSource { Modrinth, CurseForge };
-enum class ContentType { Mod, ResourcePack, Shader };
+enum class ContentType { Mod, ResourcePack, Shader, DataPack };  // DataPack — наборы данных мира
 
 const char* modSourceName(ModSource s);
-const char* contentFolder(ContentType t);  // mods | resourcepacks | shaderpacks
-inline fs::path contentDir(const Instance& inst, ContentType t) { return inst.gameDir() / contentFolder(t); }
+const char* contentFolder(ContentType t);  // mods | resourcepacks | shaderpacks | datapacks
+// Папка контента; у наборов данных это папка мира (Instance::contentRoot = saves/<мир>)
+inline fs::path contentDir(const Instance& inst, ContentType t) {
+    return (inst.contentRoot.empty() ? inst.gameDir() : inst.contentRoot) / contentFolder(t);
+}
 
 struct ModProject {
     ModSource source = ModSource::Modrinth;

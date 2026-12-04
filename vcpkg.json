@@ -4,6 +4,7 @@
   "dependencies": [
     "curl",
     "libwebp",
+    "miniz",
     "nlohmann-json",
     "openssl"
   ]

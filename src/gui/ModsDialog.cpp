@@ -54,6 +54,7 @@ QString typeTitle(ContentType t) {
         case ContentType::Mod: return T("Моды");
         case ContentType::ResourcePack: return T("Ресурспаки");
         case ContentType::Shader: return T("Шейдеры");
+        case ContentType::DataPack: return T("Наборы данных");
     }
     return {};
 }
@@ -92,6 +93,7 @@ ModsDialog::ModsDialog(Launcher& launcher, const Instance& instance, ContentType
     query_ = new QLineEdit;
     query_->setPlaceholderText(type_ == ContentType::Mod ? T("Название мода (например: sodium, journeymap)")
                              : type_ == ContentType::Shader ? T("Название шейдера (например: complementary, bsl)")
+                             : type_ == ContentType::DataPack ? T("Название набора данных (например: veinminer, terralith)")
                                                              : T("Название ресурспака (например: faithful)"));
     query_->setClearButtonEnabled(true);
     searchBtn_ = new QPushButton(T("Найти"));

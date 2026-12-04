@@ -52,6 +52,7 @@ const char* typeWord(ContentType t) {
         case ContentType::Mod: return tl("мода");
         case ContentType::ResourcePack: return tl("ресурспака");
         case ContentType::Shader: return tl("шейдера");
+        case ContentType::DataPack: return tl("набора данных");
     }
     return "";
 }
@@ -107,6 +108,7 @@ const char* mrProjectType(ContentType t) {
         case ContentType::Mod: return "mod";
         case ContentType::ResourcePack: return "resourcepack";
         case ContentType::Shader: return "shader";
+        case ContentType::DataPack: return "datapack";
     }
     return "mod";
 }
@@ -169,6 +171,7 @@ json mrBestVersion(const Instance& inst, ContentType type, const std::string& pr
     std::string url = std::string(MR_API) + "/project/" + urlEncode(project) +
                       "/version?game_versions=" + urlEncode(json::array({inst.mcVersion}).dump());
     if (type == ContentType::Mod) url += "&loaders=" + urlEncode(json(mrLoaders(inst)).dump());
+    else if (type == ContentType::DataPack) url += "&loaders=" + urlEncode(json::array({"datapack"}).dump());
     auto r = httpGet(url);
     if (r.status == 404) throw std::runtime_error(tl("Проект '") + project + tl("' не найден на Modrinth"));
     if (r.status != 200) throw std::runtime_error("Modrinth: HTTP " + std::to_string(r.status));
@@ -267,6 +270,7 @@ int cfClass(ContentType t) {
         case ContentType::Mod: return 6;
         case ContentType::ResourcePack: return 12;
         case ContentType::Shader: return 6552;
+        case ContentType::DataPack: return 6945;
     }
     return 6;
 }
@@ -448,6 +452,7 @@ const char* contentFolder(ContentType t) {
         case ContentType::Mod: return "mods";
         case ContentType::ResourcePack: return "resourcepacks";
         case ContentType::Shader: return "shaderpacks";
+        case ContentType::DataPack: return "datapacks";
     }
     return "mods";
 }
@@ -743,6 +748,7 @@ std::vector<ModVersion> listModVersions(ModSource src, ContentType type, const I
     std::string url = std::string(MR_API) + "/project/" + urlEncode(projectId) +
                       "/version?game_versions=" + urlEncode(json::array({inst.mcVersion}).dump());
     if (type == ContentType::Mod) url += "&loaders=" + urlEncode(json(mrLoaders(inst)).dump());
+    else if (type == ContentType::DataPack) url += "&loaders=" + urlEncode(json::array({"datapack"}).dump());
     auto r = httpGet(url);
     if (r.status != 200) throw std::runtime_error("Modrinth: HTTP " + std::to_string(r.status));
     json versions = json::parse(r.body, nullptr, false);

@@ -64,6 +64,7 @@ struct Instance {
     fs::path dir;
 
     fs::path gameDir() const { return dir / ".minecraft"; }
+    fs::path contentRoot;  // не сохраняется: куда ставить контент вместо .minecraft (папка мира для наборов данных)
 };
 
 class Launcher {

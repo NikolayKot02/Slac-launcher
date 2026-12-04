@@ -4,6 +4,7 @@
 #include "launcher.hpp"
 #include "modrinth.hpp"
 #include "translations.hpp"
+#include "modpack.hpp"
 
 #ifdef _WIN32
 #define NOMINMAX
@@ -26,6 +27,9 @@ static void usage() {
 
   SlacLauncher mod search <сборка> <запрос>
   SlacLauncher mod add <сборка> <slug мода>
+
+  SlacLauncher export <сборка> <mrpack|curseforge|slac> <файл> [--worlds]
+  SlacLauncher import <файл> [имя сборки]
 
   SlacLauncher translations export <папка>   — файлы для репозитория переводов
   SlacLauncher translations update <папка>   — дописать новые ключи в файлы репозитория переводов
@@ -135,6 +139,23 @@ int main(int argc, char** argv) {
             std::cout << tl("Игра завершилась с кодом ") << code << "\n";
             return code;
 
+        } else if (a[0] == "export" && a.size() >= 4) {
+            // export <сборка> <mrpack|curseforge|slac> <файл> [--worlds]
+            const auto inst = L.getInstance(a[1]);
+            PackExportOptions opt;
+            opt.format = a[2] == "curseforge" ? PackFormat::CurseForge : a[2] == "slac" ? PackFormat::Slac : PackFormat::Modrinth;
+            opt.outFile = fs::u8path(a[3]);
+            opt.includeWorlds = a.size() >= 5 && a[4] == "--worlds";
+            const auto r = exportPack(inst, opt, ModApi{L.curseforgeKey()}, [](const std::string& s) { std::cout << s << "\n"; });
+            std::cout << "OK: " << r.linked << " linked, " << r.bundled << " bundled -> " << a[3] << "\n";
+        } else if (a[0] == "import" && a.size() >= 2) {
+            // import <файл> [имя]
+            const fs::path file = fs::u8path(a[1]);
+            const PackInfo info = readPackInfo(file);
+            const std::string name = a.size() >= 3 ? a[2] : (info.name.empty() ? file.stem().string() : info.name);
+            const auto r = importPack(L, file, name, ModApi{L.curseforgeKey()}, [](const std::string& s) { std::cout << s << "\n"; });
+            std::cout << "OK: " << r.instance.name << " (" << r.instance.mcVersion << " " << r.instance.loader << ")\n";
+            for (auto& s : r.skipped) std::cout << "  skipped: " << s << "\n";
         } else if (a[0] == "mod" && a.size() >= 4) {
             auto inst = L.getInstance(a[2]);
             if (a[1] == "search") {

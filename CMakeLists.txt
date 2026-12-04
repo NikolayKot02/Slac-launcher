@@ -12,6 +12,7 @@ endif()
 find_package(CURL REQUIRED)
 find_package(OpenSSL REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
+find_package(miniz CONFIG REQUIRED)  # zip: экспорт и импорт сборок
 find_package(Qt6 REQUIRED COMPONENTS Widgets Network)
 # WebP: у Qt нет встроенного декодера, а иконки Modrinth часто в .webp
 find_package(WebP CONFIG QUIET)
@@ -28,6 +29,10 @@ add_library(slac_core STATIC
     src/updater.cpp
     src/translations.cpp
     src/modconfig.cpp
+    src/zipfile.cpp
+    src/modpack.cpp
+    src/nbt.cpp
+    src/worlds.cpp
 )
 # Версия лаунчера и репозиторий для обновлений задаются в src/updater.hpp,
 # встроенный ключ CurseForge — в src/launcher.hpp (kBuiltinCurseForgeKey)
@@ -36,6 +41,7 @@ target_link_libraries(slac_core PUBLIC
     CURL::libcurl
     OpenSSL::Crypto
     nlohmann_json::nlohmann_json
+    miniz::miniz
 )
 
 # ---- графический лаунчер ----
@@ -57,6 +63,10 @@ add_executable(SlacLauncher WIN32
     src/gui/JavaDialog.cpp
     src/gui/ModVersionDialog.cpp
     src/gui/ModVersionDialog.h
+    src/gui/ExportDialog.cpp
+    src/gui/ExportDialog.h
+    src/gui/WorldsPage.cpp
+    src/gui/WorldsPage.h
     src/gui/ConfigPage.cpp
     src/gui/ConfigPage.h
     src/gui/ToggleSwitch.h

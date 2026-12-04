@@ -13,6 +13,8 @@ class ProgressDialog : public QDialog {
 public:
     explicit ProgressDialog(QWidget* parent = nullptr);
     void setProgress(long long done, long long total, const QString& stage);
+    // Заголовок окна и крупная надпись сверху (по умолчанию «Загрузка файлов»)
+    void setTitle(const QString& title);
 
 signals:
     void cancelRequested();
@@ -21,6 +23,7 @@ public slots:
     void reject() override;
 
 private:
+    QLabel* heading_ = nullptr;
     QLabel* stage_ = nullptr;
     QLabel* percent_ = nullptr;
     QLabel* details_ = nullptr;

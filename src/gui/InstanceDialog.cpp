@@ -9,6 +9,7 @@
 #include <QPlainTextEdit>
 #include <QScrollBar>
 #include <QDesktopServices>
+#include <QDir>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -33,6 +34,7 @@
 #include "ImageUtil.h"
 #include "JavaDialog.h"
 #include "ConfigPage.h"
+#include "WorldsPage.h"
 #include "ModVersionDialog.h"
 #include "ModsDialog.h"
 #include "mods.hpp"
@@ -50,6 +52,7 @@ TypeWords words(ContentType t) {
         case ContentType::Mod: return {T("Моды"), T("моды"), T("модов")};
         case ContentType::ResourcePack: return {T("Ресурспаки"), T("ресурспаки"), T("ресурспаков")};
         case ContentType::Shader: return {T("Шейдеры"), T("шейдеры"), T("шейдеров")};
+        case ContentType::DataPack: return {T("Наборы данных"), T("наборы данных"), T("наборов данных")};
     }
     return {};
 }
@@ -157,6 +160,7 @@ public:
         downloadBtn_->setProperty("variant", "primary");
         folderBtn_ = new QPushButton(T("Папка с ") + (type_ == ContentType::Mod ? QString(T("модами"))
                                                    : type_ == ContentType::Shader ? QString(T("шейдерами"))
+                                                   : type_ == ContentType::DataPack ? QString(T("наборами данных"))
                                                                                   : QString(T("ресурспаками"))));
         toggleBtn_ = new QPushButton(T("Включить / выключить"));
         removeBtn_ = new QPushButton(T("Удалить"));
@@ -218,6 +222,8 @@ public:
                                : T("Для шейдеров нужен мод Iris (на Forge и NeoForge — Oculus или Iris), его можно скачать в разделе «Моды»."));
         } else if (type_ == ContentType::ResourcePack) {
             hint_->setText(T("Включить ресурспак можно в игре: Настройки → Пакеты ресурсов."));
+        } else if (type_ == ContentType::DataPack) {
+            hint_->setText(T("Наборы данных действуют только в этом мире. Новые подключаются при следующем входе в мир (или командой /reload)."));
         } else {
             hint_->setText(T("Квадратик слева — включить или выключить мод. Правый клик по моду — меню."));
         }
@@ -677,6 +683,8 @@ public:
         autoScroll_ = new QCheckBox(T("Автопрокрутка"));
         autoScroll_->setChecked(true);
         auto* copy = new QPushButton(T("Копировать"));
+        shareBtn_ = new QPushButton(T("Поделиться"));
+        shareBtn_->setToolTip(T("Загрузить лог на mclo.gs и скопировать ссылку"));
         auto* clear = new QPushButton(T("Очистить"));
         auto* logs = new QPushButton(T("Папка логов"));
         stopBtn_ = new QPushButton(T("Остановить игру"));
@@ -684,6 +692,7 @@ public:
         top->addWidget(state_, 1);
         top->addWidget(autoScroll_);
         top->addWidget(copy);
+        top->addWidget(shareBtn_);
         top->addWidget(clear);
         top->addWidget(logs);
         top->addWidget(stopBtn_);
@@ -712,6 +721,7 @@ public:
         connect(copy, &QPushButton::clicked, this, [this] {
             QGuiApplication::clipboard()->setText(view_->toPlainText());
         });
+        connect(shareBtn_, &QPushButton::clicked, this, [this] { share(); });
         connect(clear, &QPushButton::clicked, this, [this] { view_->clear(); });
         connect(logs, &QPushButton::clicked, this, [this] {
             const fs::path dir = inst_->gameDir() / "logs";
@@ -773,16 +783,94 @@ private:
         if (autoScroll_->isChecked()) view_->verticalScrollBar()->setValue(view_->verticalScrollBar()->maximum());
     }
 
+    // «Поделиться», как в Prism Launcher: лог загружается на mclo.gs, ссылка копируется в буфер обмена
+    void share() {
+        QString text = view_->toPlainText();
+        if (text.trimmed().isEmpty()) {
+            QMessageBox::information(this, T("Поделиться логом"), T("Лог пуст — сначала запустите игру."));
+            return;
+        }
+        if (QMessageBox::question(this, T("Поделиться логом"),
+                                  T("Лог будет загружен на сайт mclo.gs, и любой, у кого есть ссылка, сможет его "
+                                    "прочитать. В логе может быть ваш ник и названия папок.\n\nЗагрузить?")) !=
+            QMessageBox::Yes)
+            return;
+        // путь к папке пользователя (в нём имя учётной записи Windows) заменяем на ~
+        for (const QString& home : {QDir::homePath(), QDir::toNativeSeparators(QDir::homePath())})
+            text.replace(home, "~", Qt::CaseInsensitive);
+
+        shareBtn_->setEnabled(false);
+        shareBtn_->setText(T("Загрузка..."));
+        auto url = std::make_shared<QString>();
+        const std::string body = "content=" + urlEncode(text.toStdString());
+        runAsync(
+            this,
+            [body, url]() {
+                auto r = httpPost("https://api.mclo.gs/1/log", body, "application/x-www-form-urlencoded");
+                json j = json::parse(r.body, nullptr, false);
+                if (j.is_object() && j.value("success", false) && j.contains("url"))
+                    *url = qs(j["url"].get<std::string>());
+                else if (j.is_object() && j.contains("error"))
+                    throw std::runtime_error("mclo.gs: " + j["error"].get<std::string>());
+                else
+                    throw std::runtime_error("mclo.gs: HTTP " + std::to_string(r.status));
+            },
+            [this, url](const QString& err) {
+                shareBtn_->setEnabled(true);
+                shareBtn_->setText(T("Поделиться"));
+                if (!err.isEmpty()) {
+                    QMessageBox::warning(this, T("Поделиться логом"), T("Не удалось загрузить лог: ") + err);
+                    return;
+                }
+                QGuiApplication::clipboard()->setText(*url);
+                QMessageBox box(QMessageBox::Information, T("Поделиться логом"),
+                                T("Ссылка на лог скопирована в буфер обмена:") +
+                                    QString("<br><a href=\"%1\">%1</a>").arg(url->toHtmlEscaped()),
+                                QMessageBox::Ok, this);
+                box.setTextFormat(Qt::RichText);
+                box.setTextInteractionFlags(Qt::TextBrowserInteraction);
+                auto* open = box.addButton(T("Открыть"), QMessageBox::ActionRole);
+                box.exec();
+                if (box.clickedButton() == open) QDesktopServices::openUrl(QUrl(*url));
+            });
+    }
+
     Launcher& L;
     Instance* inst_;
     bool loaded_ = false;
     QLabel* state_ = nullptr;
     QCheckBox* autoScroll_ = nullptr;
     QPushButton* stopBtn_ = nullptr;
+    QPushButton* shareBtn_ = nullptr;
     QPlainTextEdit* view_ = nullptr;
 };
 
 }  // namespace
+
+// Окно «Наборы данных» мира: тот же раздел, что «Моды», только файлы лежат в saves/<мир>/datapacks
+void openDataPacksWindow(QWidget* parent, Launcher& L, const Instance& inst, const fs::path& worldDir, const QString& worldName) {
+    QDialog dlg(parent);
+    dlg.setWindowTitle(T("Наборы данных — ") + worldName);
+    dlg.setWindowModality(Qt::WindowModal);
+    dlg.resize(980, 620);
+    auto* v = new QVBoxLayout(&dlg);
+    v->setContentsMargins(22, 18, 22, 16);
+    v->setSpacing(10);
+    v->addWidget(makeLabel(T("Наборы данных — ") + worldName, "h2"));
+    Instance worldInst = inst;
+    worldInst.contentRoot = worldDir;  // контент ставится в папку мира
+    auto* page = new ContentPage(L, &worldInst, ContentType::DataPack);
+    v->addWidget(page, 1);
+    auto* bottom = new QHBoxLayout;
+    bottom->addStretch();
+    auto* close = new QPushButton(T("Закрыть"));
+    close->setMinimumWidth(120);
+    bottom->addWidget(close);
+    v->addLayout(bottom);
+    QObject::connect(close, &QPushButton::clicked, &dlg, &QDialog::accept);
+    page->ensureLoaded();
+    dlg.exec();
+}
 
 // ---------------- окно ----------------
 
@@ -808,7 +896,7 @@ InstanceDialog::InstanceDialog(Launcher& launcher, const Instance& instance, QWi
     nav_ = new QListWidget;
     nav_->setObjectName("nav");
     nav_->setFixedWidth(200);
-    for (const QString& s : {T("Настройки сборки"), T("Версия"), T("Моды"), T("Ресурспаки"), T("Шейдеры"), T("Конфиги модов"), T("Консоль")}) {
+    for (const QString& s : {T("Настройки сборки"), T("Версия"), T("Моды"), T("Ресурспаки"), T("Шейдеры"), T("Миры"), T("Сервера"), T("Конфиги модов"), T("Консоль")}) {
         auto* it = new QListWidgetItem(s, nav_);
         it->setSizeHint(QSize(0, 42));
     }
@@ -820,6 +908,8 @@ InstanceDialog::InstanceDialog(Launcher& launcher, const Instance& instance, QWi
     pages_->addWidget(new ContentPage(L, &inst_, ContentType::Mod));
     pages_->addWidget(new ContentPage(L, &inst_, ContentType::ResourcePack));
     pages_->addWidget(new ContentPage(L, &inst_, ContentType::Shader));
+    pages_->addWidget(new WorldsPage(L, &inst_));
+    pages_->addWidget(new ServersPage(L, &inst_));
     pages_->addWidget(new ConfigPage(L, &inst_));
     pages_->addWidget(new ConsolePage(L, &inst_));
     body->addWidget(pages_, 1);
@@ -839,6 +929,8 @@ InstanceDialog::InstanceDialog(Launcher& launcher, const Instance& instance, QWi
         if (auto* cp = dynamic_cast<ContentPage*>(pages_->currentWidget())) cp->ensureLoaded();
         if (auto* con = dynamic_cast<ConsolePage*>(pages_->currentWidget())) con->ensureLoaded();
         if (auto* cfg = dynamic_cast<ConfigPage*>(pages_->currentWidget())) cfg->ensureLoaded();
+        if (auto* w = dynamic_cast<WorldsPage*>(pages_->currentWidget())) w->ensureLoaded();
+        if (auto* s = dynamic_cast<ServersPage*>(pages_->currentWidget())) s->ensureLoaded();
         if (row == Version && !mcLoaded_) loadMcList();
     });
     updateHeader();

@@ -25,7 +25,13 @@ cmake -S . -B $build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -
     "-DCMAKE_TOOLCHAIN_FILE=$Vcpkg/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows `
     "-DCMAKE_PREFIX_PATH=$QtDir" "-DQt6_DIR=$QtDir/lib/cmake/Qt6"
 if ($LASTEXITCODE -ne 0) { throw "cmake configure завершился с ошибкой" }
-cmake --build $build --parallel
+# Число параллельных компиляций: каждому cl.exe с Qt и nlohmann-json нужно ~1.5–2 ГБ памяти.
+# Без ограничения Ninja запускает по процессу на каждое ядро, и при нехватке памяти
+# компилятор падает с «C1060: компилятору не хватает размера кучи».
+$freeGb = [math]::Floor((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB)
+$jobs = [math]::Max(1, [math]::Min([Environment]::ProcessorCount, [math]::Floor($freeGb / 2)))
+Write-Host "Сборка в $jobs поток(ов), свободно памяти: $freeGb ГБ"
+cmake --build $build --parallel $jobs
 if ($LASTEXITCODE -ne 0) { throw "Сборка завершилась с ошибкой" }
 
 # Папка с программой (то же, что делает GitHub Actions)

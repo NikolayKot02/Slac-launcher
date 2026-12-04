@@ -1,5 +1,7 @@
 #pragma once
 #include <QDialog>
+#include <atomic>
+#include <memory>
 #include <vector>
 #include "launcher.hpp"
 #include "versions.hpp"
@@ -21,6 +23,8 @@ class CreateInstanceDialog : public QDialog {
 public:
     explicit CreateInstanceDialog(Launcher& launcher, QWidget* parent = nullptr);
     QString createdName() const { return created_; }
+    // Сразу вкладка «Импорт» с этим файлом
+    void startImport(const QString& file);
 
 public slots:
     void reject() override;  // во время загрузки отменяет её, а не закрывает окно
@@ -49,6 +53,18 @@ private:
     int loaderToken_ = 0;
 
     QWidget* content_ = nullptr;
+    // раздел «Импорт»
+    QWidget* buildImportPage();
+    void readImportFile();
+    void setMode(int id);  // 0 — новая сборка, 1 — импорт
+    QButtonGroup* tabGroup_ = nullptr;
+    void submitImport();
+    class QStackedWidget* modeStack_ = nullptr;
+    QLineEdit* importPath_ = nullptr;
+    QLineEdit* importName_ = nullptr;
+    QLabel* importInfo_ = nullptr;
+    bool importNameEdited_ = false;
+    std::shared_ptr<std::atomic<bool>> importCancel_ = std::make_shared<std::atomic<bool>>(false);
     QLineEdit* nameEdit_ = nullptr;
     QComboBox* groupBox_ = nullptr;
     QTreeWidget* verTree_ = nullptr;

@@ -9,6 +9,8 @@ A desktop launcher for **Minecraft: Java Edition** on Windows, written in C++20 
 - **Instances** — every instance has its own game folder, Minecraft version, mod loader
   (vanilla, **Fabric**, **Quilt**, **Forge** or **NeoForge**), memory, JVM arguments and Java. Version and loader can be
   changed later in the instance settings. Instances can be grouped, renamed and deleted.
+- **Export and import** — save an instance as a **Modrinth** pack (`.mrpack`), a **CurseForge** pack (`.zip`)
+  or a full **Slac Launcher** pack (`.slacpack`), and create instances from any of these files.
 - **Mods, resource packs and shaders** from **Modrinth** and **CurseForge**
   - search with icons, full descriptions and images;
   - select several at once and pick a specific version before installing;

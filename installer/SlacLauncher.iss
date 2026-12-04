@@ -60,6 +60,8 @@ DefaultDirName={userappdata}\{#AppName}
 ; Всегда ставить в AppData\Roaming, даже если раньше лаунчер стоял в другой папке
 UsePreviousAppDir=no
 UsedUserAreasWarning=no
+; Не спрашивать «Папка уже существует. Установить в неё?» — при обновлении это та же папка
+DirExistsWarning=no
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 ArchitecturesAllowed=x64compatible
@@ -93,3 +95,17 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+// Лаунчер уже установлен (в этой папке лежит SlacLauncher.exe) — это обновление:
+// пропускаем приветствие, выбор папки, галочки и экран «Готово к установке» и сразу ставим.
+// Галочки (ярлык на рабочем столе) берутся из прошлой установки.
+function IsUpdate(): Boolean;
+begin
+  Result := FileExists(ExpandConstant('{userappdata}\{#AppName}\{#AppExe}'));
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := IsUpdate() and ((PageID = wpWelcome) or (PageID = wpSelectDir) or (PageID = wpSelectTasks) or (PageID = wpReady));
+end;

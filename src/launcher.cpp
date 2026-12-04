@@ -1,5 +1,6 @@
 #include "launcher.hpp"
 #include "versions.hpp"
+#include "zipfile.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -123,8 +124,17 @@ struct LibFile {
     fs::path path;
     std::string url, sha1;
     long long size = 0;
+    bool native = false;               // jar с нативными DLL (LWJGL до 1.19): не в classpath, а распаковать
+    std::vector<std::string> exclude;  // что не распаковывать (обычно META-INF/)
 };
 
+static void replaceAll(std::string& s, const std::string& from, const std::string& to) {
+    for (size_t p = s.find(from); p != std::string::npos; p = s.find(from, p + to.size())) s.replace(p, from.size(), to);
+}
+
+// Библиотеки версии. Старые версии (до 1.19) хранят нативные DLL (LWJGL, jinput) в отдельных jar-ах
+// с классификатором natives-windows: их надо скачать и распаковать в папку natives. У части библиотек
+// (lwjgl-platform в 1.12 и раньше) обычного jar нет вовсе — только natives.
 static std::vector<LibFile> collectLibs(const json& v, const fs::path& libDir) {
     std::vector<LibFile> out;
     std::set<std::string> seen;
@@ -132,14 +142,50 @@ static std::vector<LibFile> collectLibs(const json& v, const fs::path& libDir) {
         if (lib.contains("rules") && !rulesAllow(lib["rules"])) continue;
         std::string name = lib.value("name", "");
         if (!name.empty() && !seen.insert(libKey(name)).second) continue;
+        const bool hasDownloads = lib.contains("downloads") && lib["downloads"].is_object();
 
+        // 1. нативные файлы
+        std::string classifier;
+        if (lib.contains("natives") && lib["natives"].is_object() && lib["natives"].contains(OS_NAME)) {
+            classifier = lib["natives"][OS_NAME].get<std::string>();
+            replaceAll(classifier, "${arch}", "64");
+        }
+        if (!classifier.empty()) {
+            LibFile n;
+            n.native = true;
+            if (hasDownloads && lib["downloads"].contains("classifiers") &&
+                lib["downloads"]["classifiers"].contains(classifier)) {
+                auto& a = lib["downloads"]["classifiers"][classifier];
+                n.path = libDir / a["path"].get<std::string>();
+                n.url = a.value("url", "");
+                n.sha1 = a.value("sha1", "");
+                n.size = a.value("size", 0LL);
+            }
+            else if (!name.empty()) {
+                const std::string rel = mavenPath(name + ":" + classifier);
+                if (!rel.empty()) {
+                    n.path = libDir / rel;
+                    n.url = lib.value("url", "https://libraries.minecraft.net/") + rel;
+                }
+            }
+            if (lib.contains("extract") && lib["extract"].contains("exclude"))
+                for (auto& e : lib["extract"]["exclude"])
+                    if (e.is_string()) n.exclude.push_back(e.get<std::string>());
+            if (n.exclude.empty()) n.exclude.push_back("META-INF/");
+            if (!n.path.empty()) out.push_back(n);
+        }
+
+        // 2. обычный jar для classpath
         LibFile f;
-        if (lib.contains("downloads") && lib["downloads"].contains("artifact")) {
+        if (hasDownloads && lib["downloads"].contains("artifact")) {
             auto& a = lib["downloads"]["artifact"];
             f.path = libDir / a["path"].get<std::string>();
             f.url = a.value("url", "");
             f.sha1 = a.value("sha1", "");
             f.size = a.value("size", 0LL);
+        }
+        else if (hasDownloads || lib.contains("natives")) {
+            continue;  // только natives (или natives для другой ОС) — обычного jar нет
         }
         else if (!name.empty()) {
             std::string rel = mavenPath(name);
@@ -155,6 +201,50 @@ static std::vector<LibFile> collectLibs(const json& v, const fs::path& libDir) {
         out.push_back(f);
     }
     return out;
+}
+
+// Распаковывает нативные DLL из jar-ов natives-* в папку natives версии (как официальный лаунчер)
+static void extractNatives(const std::vector<LibFile>& libs, const fs::path& dir) {
+    for (auto& l : libs) {
+        if (!l.native || !fs::exists(l.path)) continue;
+        ZipReader zip(l.path);
+        for (auto& e : zip.entries()) {
+            if (e.isDir) continue;
+            bool skip = false;
+            for (auto& ex : l.exclude)
+                if (e.name.rfind(ex, 0) == 0) skip = true;
+            if (skip) continue;
+            const std::string rel = safeZipPath(e.name);
+            if (rel.empty()) continue;
+            const fs::path dst = dir / fs::u8path(rel);
+            std::error_code ec;
+            if (fs::exists(dst) && fs::file_size(dst, ec) == e.size) continue;
+            zip.extract(e.name, dst);
+        }
+    }
+}
+
+// Очень старые версии (до 1.7.2) берут ресурсы не из assets/objects, а из папки с обычными именами файлов:
+// индекс «legacy» (virtual) — assets/virtual/legacy, индекс «pre-1.6» (map_to_resources) — <игра>/resources.
+// Возвращает папку для ${game_assets} или пустой путь, если версия новая.
+static fs::path prepareLegacyAssets(const fs::path& root, const std::string& indexId, const fs::path& gameDir) {
+    const json index = readJson(root / "assets" / "indexes" / (indexId + ".json"), json::object());
+    fs::path target;
+    if (index.value("map_to_resources", false)) target = gameDir / "resources";
+    else if (index.value("virtual", false)) target = root / "assets" / "virtual" / indexId;
+    else return {};
+    for (auto& [name, o] : index.value("objects", json::object()).items()) {
+        const std::string rel = safeZipPath(name);
+        if (rel.empty() || !o.contains("hash")) continue;
+        const std::string h = o["hash"].get<std::string>();
+        const fs::path src = root / "assets" / "objects" / h.substr(0, 2) / h;
+        const fs::path dst = target / fs::u8path(rel);
+        std::error_code ec;
+        if (fs::exists(dst) && fs::file_size(dst, ec) == o.value("size", 0ULL)) continue;
+        fs::create_directories(dst.parent_path(), ec);
+        fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
+    }
+    return target;
 }
 
 // ---------- Launcher ----------
@@ -567,7 +657,7 @@ void Launcher::installAll(const json& v, std::vector<fs::path>& libPaths) {
     std::vector<Need> libNeeds;
     for (auto& l : collectLibs(v, root / "libraries")) {
         libNeeds.push_back({ l.url, l.path, l.sha1, l.size });
-        libPaths.push_back(l.path);
+        if (!l.native) libPaths.push_back(l.path);  // natives не в classpath — их распаковывает play()
     }
 
     // 3. ассеты (сам индекс маленький, качаем его без процентов)
@@ -651,6 +741,9 @@ int Launcher::play(const Instance& inst, Account& acc) {
     fs::path natives = root / "versions" / inst.versionId / "natives";
     fs::create_directories(natives);
     fs::create_directories(inst.gameDir());
+    extractNatives(collectLibs(v, root / "libraries"), natives);
+    const std::string assetIndex = v["assetIndex"]["id"].get<std::string>();
+    const fs::path legacyAssets = prepareLegacyAssets(root, assetIndex, inst.gameDir());
 
     std::string cp;
     for (auto& p : libPaths) cp += p.string() + CP_SEP;
@@ -667,8 +760,8 @@ int Launcher::play(const Instance& inst, Account& acc) {
         {"version_name", inst.versionId},
         {"game_directory", inst.gameDir().string()},
         {"assets_root", (root / "assets").string()},
-        {"game_assets", (root / "assets").string()},
-        {"assets_index_name", v["assetIndex"]["id"].get<std::string>()},
+        {"game_assets", (legacyAssets.empty() ? root / "assets" : legacyAssets).string()},
+        {"assets_index_name", assetIndex},
         {"auth_uuid", acc.uuid},
         {"auth_access_token", acc.accessToken},
         {"auth_session", acc.accessToken},

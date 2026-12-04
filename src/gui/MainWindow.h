@@ -5,6 +5,7 @@
 #include <vector>
 #include "ProgressDialog.h"
 #include "launcher.hpp"
+#include "updater.hpp"
 
 class QLabel;
 class QListWidget;
@@ -18,9 +19,14 @@ class MainWindow : public QMainWindow {
 public:
     explicit MainWindow(Launcher& launcher, QWidget* parent = nullptr);
     void retranslate();  // пересобрать окна на новом языке
+    // Импорт сборки из файла (перетащили в окно или открыли файл через лаунчер)
+    void openImport(const QString& file);
 
 protected:
     void closeEvent(QCloseEvent* e) override;
+    void dragEnterEvent(QDragEnterEvent* e) override;
+    void dragLeaveEvent(QDragLeaveEvent* e) override;
+    void dropEvent(QDropEvent* e) override;
 
 private:
     enum class State { Idle, Preparing, Running };
@@ -35,12 +41,16 @@ private:
     void onProgress(long long done, long long total, const QString& stage);
 
     void openAccounts();
-    void openCreate();
+    void openCreate(const QString& importFile = QString());
+    QString packFromDrop(const class QMimeData* mime) const;  // файл сборки из перетаскивания или пусто
+    QString statusBeforeDrag_;
     void openSettings();
-    void checkUpdates();
+    void checkUpdates(bool silent = false);  // silent — тихая проверка при запуске
+    void showUpdateDialog(const ReleaseInfo& rel);
     void openInstanceSettings(int page = 0);
     void stopGame();
     void openFolder();
+    void openExport();
     void deleteInstance();
     void renameInstance();
     void showInstanceMenu(const QPoint& pos);
@@ -76,5 +86,6 @@ private:
     InstanceDialog* findInstanceWindow(const fs::path& dir);
     void openInstanceWindow(const Instance& in, int page);
     QPushButton* folderBtn = nullptr;
+    QPushButton* exportBtn = nullptr;
     QPushButton* deleteBtn = nullptr;
 };
