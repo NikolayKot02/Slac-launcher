@@ -1,7 +1,3 @@
-# Делает resources/icon.ico (иконка exe) из любой вашей картинки:
-#   pip install pillow
-#   python tools/make_icon.py моя_картинка.png
-# Саму картинку для окна положите как resources/logo.png (лучше квадратную, 512x512).
 import sys
 from PIL import Image
 

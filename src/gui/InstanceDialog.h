@@ -14,25 +14,19 @@ class QListWidget;
 class QSpinBox;
 class QStackedWidget;
 
-// Отдельное (немодальное) окно сборки. Разделы слева: «Настройки сборки», «Моды», «Ресурспаки», «Шейдеры», «Консоль».
-// В разделах контента — список установленного и кнопки «Обновить», «Скачать», «Папка».
-// Окно наборов данных мира (как раздел «Моды»): worldDir — папка мира в saves
 void openDataPacksWindow(QWidget* parent, Launcher& L, const Instance& inst, const fs::path& worldDir, const QString& worldName);
 
 class InstanceDialog : public QDialog {
     Q_OBJECT
 public:
-    // Разделы окна (порядок как в списке слева)
     enum Page { General = 0, Version, Mods, ResourcePacks, Shaders, Worlds, Servers, Configs, Console, PageCount };
     InstanceDialog(Launcher& launcher, const Instance& instance, QWidget* parent = nullptr, int page = 0);
-    // Текущее имя сборки (могло измениться при сохранении)
     QString currentName() const;
     fs::path instanceDir() const { return inst_.dir; }
     void showPage(int page);
     int currentPage() const;
 
 signals:
-    // Сборка изменилась (сохранены настройки, поставлены моды...). oldName — имя до изменения.
     void changed(const QString& oldName, const QString& newName);
 
 protected:
@@ -64,7 +58,6 @@ private:
     QCheckBox* openConsole_ = nullptr;
     QLabel* genStatus_ = nullptr;
 
-    // раздел «Версия»
     std::vector<McVersion> mcAll_;
     bool mcLoaded_ = false;
     bool changingVersion_ = false;

@@ -13,15 +13,14 @@ class QLineEdit;
 class QProgressBar;
 class QPushButton;
 
-// Экспорт сборки: Modrinth (.mrpack), CurseForge (.zip) или Slac Launcher (.slacpack)
 class ExportDialog : public QDialog {
 public:
     ExportDialog(Launcher& launcher, const Instance& instance, QWidget* parent = nullptr);
 
 private:
-    QString askSavePath();  // окно «Сохранить как»; пусто — отменили
+    QString askSavePath();
     void run();
-    void fillTree(QTreeWidgetItem* parent, const QString& rel, Qt::CheckState state);  // содержимое папки
+    void fillTree(QTreeWidgetItem* parent, const QString& rel, Qt::CheckState state);
     void collectExcluded(QTreeWidgetItem* item, std::vector<std::string>& out) const;
 
     Launcher& L;
@@ -31,7 +30,7 @@ private:
     QLineEdit* name_ = nullptr;
     QLineEdit* version_ = nullptr;
     QLineEdit* author_ = nullptr;
-    QTreeWidget* tree_ = nullptr;  // что включить в экспорт
+    QTreeWidget* tree_ = nullptr;
     QLabel* status_ = nullptr;
     QProgressBar* progress_ = nullptr;
     QPushButton* exportBtn_ = nullptr;

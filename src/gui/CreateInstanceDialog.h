@@ -17,17 +17,15 @@ class QRadioButton;
 class QStackedWidget;
 class QTreeWidget;
 
-// Окно создания сборки: имя, группа, версия Minecraft, загрузчик модов
 class CreateInstanceDialog : public QDialog {
     Q_OBJECT
 public:
     explicit CreateInstanceDialog(Launcher& launcher, QWidget* parent = nullptr);
     QString createdName() const { return created_; }
-    // Сразу вкладка «Импорт» с этим файлом
     void startImport(const QString& file);
 
 public slots:
-    void reject() override;  // во время загрузки отменяет её, а не закрывает окно
+    void reject() override;
 
 private:
     void loadMcVersions();
@@ -40,7 +38,7 @@ private:
     void setBusy(bool busy, const QString& text = QString());
 
     QString selectedMc() const;
-    QString selectedLoader() const;         // "", "fabric", "quilt"
+    QString selectedLoader() const;
     QString selectedLoaderVersion() const;
 
     Launcher& L;
@@ -53,10 +51,9 @@ private:
     int loaderToken_ = 0;
 
     QWidget* content_ = nullptr;
-    // раздел «Импорт»
     QWidget* buildImportPage();
     void readImportFile();
-    void setMode(int id);  // 0 — новая сборка, 1 — импорт
+    void setMode(int id);
     QButtonGroup* tabGroup_ = nullptr;
     void submitImport();
     class QStackedWidget* modeStack_ = nullptr;

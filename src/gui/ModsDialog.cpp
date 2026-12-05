@@ -30,14 +30,11 @@
 namespace {
 QColor sourceColor(ModSource s) { return s == ModSource::CurseForge ? QColor("#f16436") : QColor("#1bd96a"); }
 
-// Убираем из описания встроенные видео и стили/цвета (тёмный текст на тёмном фоне не читается).
-// Картинки оставляем — RemoteTextBrowser подгружает их сам.
 QString cleanHtml(QString html) {
     html.remove(QRegularExpression(R"(<iframe[^>]*>.*?</iframe>)",
                                    QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption));
     html.remove(QRegularExpression(R"(\s(style|color|bgcolor|class)\s*=\s*("[^"]*"|'[^']*'))",
                                    QRegularExpression::CaseInsensitiveOption));
-    // ссылки вида //cdn... без схемы
     html.replace(QRegularExpression(R"((src\s*=\s*["'])//)", QRegularExpression::CaseInsensitiveOption), "\1https://");
     return html;
 }
@@ -58,7 +55,7 @@ QString typeTitle(ContentType t) {
     }
     return {};
 }
-}  // namespace
+}
 
 ModsDialog::ModsDialog(Launcher& launcher, const Instance& instance, ContentType type, QWidget* parent)
     : QDialog(parent), L(launcher), inst_(instance), type_(type) {
@@ -75,7 +72,6 @@ ModsDialog::ModsDialog(Launcher& launcher, const Instance& instance, ContentType
                                   QStringLiteral("  •  ") + loaderName(inst_.loader),
                               "muted"));
 
-    // ---- источник + поиск ----
     auto* row = new QHBoxLayout;
     row->setSpacing(8);
     mrBtn_ = new QPushButton("Modrinth");
@@ -103,7 +99,6 @@ ModsDialog::ModsDialog(Launcher& launcher, const Instance& instance, ContentType
     row->addWidget(searchBtn_);
     root->addLayout(row);
 
-    // ---- список | подробности ----
     auto* split = new QSplitter(Qt::Horizontal);
     split->setHandleWidth(12);
     split->setChildrenCollapsible(false);
@@ -111,7 +106,6 @@ ModsDialog::ModsDialog(Launcher& launcher, const Instance& instance, ContentType
     list_ = new QListWidget;
     list_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     list_->setMinimumWidth(380);
-    // Галочка ставится одним кликом по квадратику, а также клавишами Enter и Пробел
     list_->viewport()->installEventFilter(this);
     list_->installEventFilter(this);
     split->addWidget(list_);
@@ -202,7 +196,6 @@ ModsDialog::ModsDialog(Launcher& launcher, const Instance& instance, ContentType
     split->setStretchFactor(1, 4);
     root->addWidget(split, 1);
 
-    // ---- низ ----
     status_ = makeLabel("", "small");
     status_->setWordWrap(true);
     installedLbl_ = makeLabel("", "small");
@@ -230,7 +223,6 @@ ModsDialog::ModsDialog(Launcher& launcher, const Instance& instance, ContentType
     root->addLayout(bottom);
     root->addWidget(installedLbl_);
 
-    // ---- сигналы ----
     connect(mrBtn_, &QPushButton::clicked, this, [this] { setSource(ModSource::Modrinth); });
     connect(cfBtn_, &QPushButton::clicked, this, [this] { setSource(ModSource::CurseForge); });
     connect(searchBtn_, &QPushButton::clicked, this, [this] { search(); });
@@ -278,10 +270,8 @@ ModsDialog::ModsDialog(Launcher& launcher, const Instance& instance, ContentType
         for (auto* w : std::initializer_list<QWidget*>{mrBtn_, cfBtn_, query_, searchBtn_}) w->setEnabled(false);
         return;
     }
-    search();  // пустой запрос показывает популярные моды
+    search();
 }
-
-// ---------------- источник / поиск ----------------
 
 void ModsDialog::setSource(ModSource src) {
     if (src == source_) return;
@@ -354,7 +344,6 @@ void ModsDialog::rebuildList() {
         item->setCheckState(selected_.count(p.key()) ? Qt::Checked : Qt::Unchecked);
         item->setToolTip(qs(p.description));
 
-        // Строка: [галочка рисуется самим списком] иконка | название, описание | загрузки
         auto* w = new QWidget;
         w->setAttribute(Qt::WA_TransparentForMouseEvents);
         auto* h = new QHBoxLayout(w);
@@ -393,12 +382,9 @@ void ModsDialog::rebuildList() {
     if (keepRow >= 0 && keepRow < list_->count()) list_->setCurrentRow(keepRow);
 }
 
-// ---------------- выбор ----------------
-
 void ModsDialog::setSelected(const ModProject& p, bool on) {
     if (on) selected_[p.key()] = p;
     else selected_.erase(p.key());
-    // синхронизируем галочку в списке
     fillingList_ = true;
     for (int r = 0; r < list_->count(); r++) {
         auto* it = list_->item(r);
@@ -430,8 +416,6 @@ void ModsDialog::updateInstalled() {
     const auto items = scanInstalled(inst_, type_);
     installedLbl_->setText(QString(T("Уже установлено: %1")).arg(items.size()));
 }
-
-// ---------------- подробности ----------------
 
 void ModsDialog::showDetails(int index) {
     current_ = index;
@@ -540,8 +524,6 @@ void ModsDialog::renderDetails() {
     dLinks_->setText(links.join("  •  "));
 }
 
-// ---------------- иконки ----------------
-
 QPixmap ModsDialog::iconPixmap(const ModProject& p, int size) const {
     auto it = imageCache().constFind(qs(p.iconUrl));
     if (it != imageCache().constEnd() && !it->isNull()) return roundedPixmap(*it, size, devicePixelRatioF());
@@ -566,12 +548,10 @@ void ModsDialog::onIconLoaded(const QString& url, int token) {
         dIcon_->setPixmap(iconPixmap(results_[static_cast<size_t>(current_)], 72));
 }
 
-// ---------------- установка ----------------
-
 void ModsDialog::installSelected() {
     if (selected_.empty() || installing_) return;
     std::vector<ModProject> todo;
-    std::vector<std::string> vers;  // выбранная версия для каждого (пусто — по умолчанию)
+    std::vector<std::string> vers;
     for (auto& [k, p] : selected_) {
         todo.push_back(p);
         auto c = chosenVersion_.find(k);
@@ -602,7 +582,7 @@ void ModsDialog::installSelected() {
     runAsync(
         this,
         [this, todo, vers, out, a, post]() {
-            std::set<std::string> visited;  // общий: одна зависимость качается один раз
+            std::set<std::string> visited;
             for (size_t i = 0; i < todo.size(); i++) {
                 const ModProject& p = todo[i];
                 const QString prefix = QString("[%1/%2] ").arg(i + 1).arg(todo.size());
@@ -634,8 +614,6 @@ void ModsDialog::installSelected() {
         });
 }
 
-// ---------------- галочки: клик по квадратику, Enter, Пробел ----------------
-
 static void toggleCheck(QListWidgetItem* it) {
     if (it && (it->flags() & Qt::ItemIsUserCheckable))
         it->setCheckState(it->checkState() == Qt::Checked ? Qt::Unchecked : Qt::Checked);
@@ -648,13 +626,12 @@ bool ModsDialog::eventFilter(QObject* obj, QEvent* ev) {
             auto* me = static_cast<QMouseEvent*>(ev);
             const QPoint pos = me->position().toPoint();
             QListWidgetItem* it = list_->itemAt(pos);
-            // зона квадратика — левые 34 пикселя строки (там, где он нарисован)
             if (it && me->button() == Qt::LeftButton && pos.x() - list_->visualItemRect(it).left() < 34) {
                 if (t != QEvent::MouseButtonRelease) {
                     list_->setCurrentItem(it);
                     toggleCheck(it);
                 }
-                return true;  // сами обработали — список не переключит галочку второй раз
+                return true;
             }
         }
     } else if (obj == list_ && ev->type() == QEvent::KeyPress) {
@@ -666,8 +643,6 @@ bool ModsDialog::eventFilter(QObject* obj, QEvent* ev) {
     }
     return QDialog::eventFilter(obj, ev);
 }
-
-// ---------------- выбор версии ----------------
 
 void ModsDialog::loadVersions(const ModProject& p) {
     const std::string key = p.key();
@@ -685,7 +660,6 @@ void ModsDialog::loadVersions(const ModProject& p) {
         });
 }
 
-// Список версий слева от «Добавить в установку». По умолчанию — самая свежая (релиз, если есть).
 void ModsDialog::fillVersionBox() {
     dVerBox_->blockSignals(true);
     dVerBox_->clear();

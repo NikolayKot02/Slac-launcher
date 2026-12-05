@@ -19,15 +19,12 @@
 #include "mods.hpp"
 #include "Async.h"
 
-// Доступные языки: встроенные + из репозитория переводов (скачанный languages.json).
-// Названия — на самих языках, чтобы свой можно было найти при любом текущем.
 QString SettingsDialog::languageName(const QString& code) const {
     for (const auto& l : availableLanguages(L.root / "translations"))
         if (code == qs(l.code)) return qs(l.name);
     return code;
 }
 
-// Окно со списком языков; выбранный применяется кнопкой «Сохранить»
 void SettingsDialog::pickLanguage() {
     QDialog dlg(this);
     dlg.setWindowTitle(T("Выберите язык"));
@@ -50,7 +47,7 @@ void SettingsDialog::pickLanguage() {
     v->addWidget(bb);
     connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    connect(list, &QListWidget::itemActivated, &dlg, &QDialog::accept);  // двойной клик или Enter
+    connect(list, &QListWidget::itemActivated, &dlg, &QDialog::accept);
     if (dlg.exec() != QDialog::Accepted || !list->currentItem()) return;
     lang_ = list->currentItem()->data(Qt::UserRole).toString();
     langLabel_->setText(languageName(lang_));
@@ -66,7 +63,6 @@ SettingsDialog::SettingsDialog(Launcher& launcher, QWidget* parent) : QDialog(pa
     root->addWidget(makeLabel(T("Настройки"), "title"));
     root->addSpacing(8);
 
-    // Язык: кнопка открывает список доступных языков
     root->addWidget(makeLabel(T("Язык"), "muted"));
     lang_ = qs(currentLanguage());
     auto* langRow = new QHBoxLayout;
@@ -79,7 +75,6 @@ SettingsDialog::SettingsDialog(Launcher& launcher, QWidget* parent) : QDialog(pa
     connect(langBtn, &QPushButton::clicked, this, [this] { pickLanguage(); });
     root->addSpacing(8);
 
-    // Java
     root->addWidget(makeLabel(T("Путь к Java"), "muted"));
     auto* javaRow = new QHBoxLayout;
     java_ = new QLineEdit(qs(L.cfg.javaPath));
@@ -103,7 +98,6 @@ SettingsDialog::SettingsDialog(Launcher& launcher, QWidget* parent) : QDialog(pa
     root->addWidget(hint);
     root->addSpacing(8);
 
-    // Память
     root->addWidget(makeLabel(T("Память для новых сборок"), "muted"));
     memory_ = new QSpinBox;
     memory_->setRange(512, 65536);
@@ -113,14 +107,12 @@ SettingsDialog::SettingsDialog(Launcher& launcher, QWidget* parent) : QDialog(pa
     root->addWidget(memory_);
     root->addSpacing(8);
 
-    // Microsoft
     root->addWidget(makeLabel("Microsoft Client ID", "muted"));
     clientId_ = new QLineEdit(qs(L.cfg.msClientId));
     clientId_->setPlaceholderText(T("ID приложения из Azure (нужен для входа через Microsoft, если не встроен в лаунчер)"));
     root->addWidget(clientId_);
     root->addSpacing(8);
 
-    // CurseForge
     root->addWidget(makeLabel(T("API-ключ CurseForge"), "muted"));
     const std::string builtinCf = cleanApiKey(kBuiltinCurseForgeKey);
     cfKey_ = new QLineEdit(qs(L.cfg.curseforgeKey));
@@ -133,7 +125,6 @@ SettingsDialog::SettingsDialog(Launcher& launcher, QWidget* parent) : QDialog(pa
     cfRow->addWidget(cfKey_, 1);
     cfRow->addWidget(cfTest);
     root->addLayout(cfRow);
-    // какой ключ сейчас работает: свой из поля или встроенный в лаунчер (показываем только конец ключа)
     auto* cfStatus = makeLabel("", "small");
     cfStatus->setWordWrap(true);
     root->addWidget(cfStatus);
@@ -187,7 +178,7 @@ SettingsDialog::SettingsDialog(Launcher& launcher, QWidget* parent) : QDialog(pa
 
 void SettingsDialog::save() {
     const QString java = java_->text().trimmed();
-    L.cfg.javaPath = ss(java);  // пусто = автоматически
+    L.cfg.javaPath = ss(java);
     L.cfg.memoryMb = memory_->value();
     L.cfg.msClientId = ss(clientId_->text().trimmed());
     L.cfg.curseforgeKey = ss(cfKey_->text().trimmed());
@@ -195,9 +186,9 @@ void SettingsDialog::save() {
     languageChanged_ = lang != currentLanguage();
     L.cfg.language = lang;
     L.saveConfig();
-    if (languageChanged_) {  // язык меняется сразу, окна пересоберёт MainWindow
+    if (languageChanged_) {
         setLanguage(lang);
-        applyCachedTranslation(L.root / "translations");  // перевод нового языка из репозитория переводов
+        applyCachedTranslation(L.root / "translations");
         applyQtTranslation(qs(lang));
     }
     accept();

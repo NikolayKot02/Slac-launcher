@@ -5,7 +5,6 @@
 #include <QString>
 #include <QStringList>
 
-// Вывод запущенных игр (по имени сборки) — для раздела «Консоль». Только поток интерфейса.
 class GameLog : public QObject {
     Q_OBJECT
 public:
@@ -16,7 +15,6 @@ public:
 
     QStringList lines(const QString& inst) const { return lines_.value(inst); }
     bool isRunning(const QString& inst) const { return running_.contains(inst); }
-    // Запускалась ли игра этой сборки с момента открытия лаунчера
     bool hasSession(const QString& inst) const { return lines_.contains(inst); }
 
     void append(const QString& inst, const QString& line) {
@@ -26,7 +24,7 @@ public:
         emit lineAdded(inst, line);
     }
     void clear(const QString& inst) {
-        lines_[inst].clear();  // ключ остаётся: «в этом сеансе игра запускалась»
+        lines_[inst].clear();
         emit cleared(inst);
     }
     void setRunning(const QString& inst, bool on) {
@@ -34,7 +32,6 @@ public:
         else running_.remove(inst);
         emit runningChanged(inst, on);
     }
-    // Попросить главное окно остановить игру этой сборки
     void requestStop(const QString& inst) { emit stopRequested(inst); }
 
 signals:

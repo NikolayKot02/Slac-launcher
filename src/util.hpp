@@ -23,9 +23,6 @@ HttpResponse httpPost(const std::string& url, const std::string& body,
                       const std::vector<std::string>& headers = {});
 HttpResponse httpPostJson(const std::string& url, const json& body,
                           const std::vector<std::string>& headers = {});
-// Качает файл во временный .part, потом переименовывает. Бросает исключение при ошибке.
-// onBytes(n) вызывается по мере загрузки с числом НОВЫХ байт (может вызываться из любого потока).
-// Если *cancel станет true, загрузка прерывается с исключением "Отменено".
 void downloadFile(const std::string& url, const fs::path& dst,
                   const std::function<void(long long)>& onBytes = {},
                   const std::atomic<bool>* cancel = nullptr);
@@ -38,13 +35,10 @@ json readJson(const fs::path& p, const json& fallback = json::object());
 void writeJson(const fs::path& p, const json& j);
 std::string randomHex(size_t bytes);
 std::string readPassword(const std::string& prompt);
-// Если *stop станет true, процесс принудительно завершается.
-// Если onLine задан, вывод процесса (stdout+stderr) идёт ему построчно, без окна консоли.
 int runProcess(const std::vector<std::string>& args, const fs::path& cwd,
                const std::atomic<bool>* stop = nullptr,
                const std::function<void(const std::string&)>& onLine = {});
 
-// Простой параллельный цикл: f(i) для i в [0, n). f не должна бросать исключения.
 template <class F>
 void parallelFor(size_t n, int threads, F f) {
     std::atomic<size_t> next{0};

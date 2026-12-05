@@ -1,9 +1,3 @@
-# Выпуск релиза кнопкой: Actions → «Make Release» → Run workflow.
-#
-# Перед запуском поднимите версию в src/updater.hpp (#define SLAC_VERSION "…") и запушьте.
-# Workflow собирает лаунчер (тот же build.yml), создаёт тег v<версия> и GitHub Release
-# с установщиком и портативным zip. Кнопка «Обновления» в лаунчере находит именно этот релиз.
-# Описание релиза берётся из release-notes/<версия>.md (например release-notes/1.3.0.md), если файл есть.
 name: Make Release
 
 on:
@@ -33,7 +27,6 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
-  # Проверяем версию до долгой сборки
   check:
     runs-on: ubuntu-latest
     outputs:
@@ -61,11 +54,10 @@ jobs:
           echo "Версия релиза: $v"
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
-  # Та же сборка, что и на каждый push: установщик + портативный zip
   build:
     needs: check
     uses: ./.github/workflows/build.yml
-    secrets: inherit  # передать секрет CURSEFORGE_API_KEY в сборку
+    secrets: inherit
 
   release:
     needs: [check, build]
@@ -77,7 +69,7 @@ jobs:
           pattern: SlacLauncher-*
           path: ./release
           merge-multiple: true
-          skip-decompress: true  # файлы загружены без архивации — берём как есть
+          skip-decompress: true
 
       - name: Проверить файлы
         run: |
@@ -85,8 +77,6 @@ jobs:
           ls ./release/*.exe >/dev/null 2>&1 || { echo "::error::Нет установщика (.exe) среди собранных файлов"; exit 1; }
           ls ./release/*.zip >/dev/null 2>&1 || { echo "::error::Нет портативного архива (.zip) среди собранных файлов"; exit 1; }
 
-      # Тег v<версия> создаётся на том коммите, который собирали
-      # Описание релиза: файл release-notes/<версия>.md из репозитория (если есть) + текст из поля «Описание»
       - name: Checkout release notes
         uses: actions/checkout@v4
         with:

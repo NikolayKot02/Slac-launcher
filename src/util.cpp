@@ -73,7 +73,7 @@ HttpResponse request(bool post, const std::string& url, const std::string& body,
     curl_easy_getinfo(h.c, CURLINFO_RESPONSE_CODE, &r.status);
     return r;
 }
-}  // namespace
+}
 
 HttpResponse httpGet(const std::string& url, const std::vector<std::string>& headers) {
     return request(false, url, "", "", headers);
@@ -101,14 +101,14 @@ struct ProgressCtx {
 
 int cbProgress(void* ud, curl_off_t, curl_off_t dlnow, curl_off_t, curl_off_t) {
     auto* p = static_cast<ProgressCtx*>(ud);
-    if (p->cancel && p->cancel->load()) return 1;  // прервать передачу
+    if (p->cancel && p->cancel->load()) return 1;
     if (p->onBytes && *p->onBytes && dlnow > p->last) {
         (*p->onBytes)(static_cast<long long>(dlnow - p->last));
         p->last = dlnow;
     }
     return 0;
 }
-}  // namespace
+}
 
 void downloadFile(const std::string& url, const fs::path& dst,
                   const std::function<void(long long)>& onBytes, const std::atomic<bool>* cancel) {
@@ -134,7 +134,7 @@ void downloadFile(const std::string& url, const fs::path& dst,
         if (rc != CURLE_OK) {
             std::error_code ec;
             fs::remove(tmp, ec);
-            if (rc == CURLE_ABORTED_BY_CALLBACK) throw std::runtime_error("Отменено");  // маркер отмены (= kCancelled), не переводится
+            if (rc == CURLE_ABORTED_BY_CALLBACK) throw std::runtime_error("Отменено");
             throw std::runtime_error("Download failed: " + url + " (" + curl_easy_strerror(rc) + ")");
         }
     }
@@ -233,7 +233,6 @@ std::string readPassword(const std::string& prompt) {
     return pw;
 }
 
-// Делит поток байт на строки и отдаёт их onLine (без \r\n)
 namespace {
 struct LineSplitter {
     const std::function<void(const std::string&)>& onLine;
@@ -253,7 +252,7 @@ struct LineSplitter {
         acc.clear();
     }
 };
-}  // namespace
+}
 
 #ifdef _WIN32
 static std::string quoteArg(const std::string& a) {
@@ -288,7 +287,6 @@ int runProcess(const std::vector<std::string>& args, const fs::path& cwd, const 
     si.cb = sizeof si;
     PROCESS_INFORMATION pi{};
 
-    // Вывод игры — в трубу, без отдельного окна консоли
     const bool capture = static_cast<bool>(onLine);
     HANDLE rd = nullptr, wr = nullptr;
     if (capture) {
@@ -316,7 +314,7 @@ int runProcess(const std::vector<std::string>& args, const fs::path& cwd, const 
     std::thread reader;
     std::atomic<bool> readerDone{false};
     if (capture) {
-        CloseHandle(wr);  // у нас остаётся только конец для чтения
+        CloseHandle(wr);
         reader = std::thread([&] {
             LineSplitter sp{onLine, {}};
             char chunk[8192];
@@ -340,7 +338,6 @@ int runProcess(const std::vector<std::string>& args, const fs::path& cwd, const 
     CloseHandle(pi.hThread);
 
     if (capture) {
-        // если трубу держит дочерний процесс игры, не ждём его вечно
         for (int i = 0; i < 40 && !readerDone; i++) Sleep(50);
         if (!readerDone) CancelSynchronousIo(reader.native_handle());
         reader.join();

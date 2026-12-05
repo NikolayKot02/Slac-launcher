@@ -61,7 +61,7 @@ ModVersionDialog::ModVersionDialog(Launcher& launcher, const Instance& instance,
 
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
     connect(ok_, &QPushButton::clicked, this, &ModVersionDialog::accept);
-    connect(list_, &QListWidget::itemActivated, this, &ModVersionDialog::accept);  // двойной клик или Enter
+    connect(list_, &QListWidget::itemActivated, this, &ModVersionDialog::accept);
     connect(list_, &QListWidget::currentRowChanged, this, [this](int row) { ok_->setEnabled(row >= 0); });
     load();
 }

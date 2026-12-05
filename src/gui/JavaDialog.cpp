@@ -24,7 +24,7 @@ QString forVersions(int major) {
     }
     return QString();
 }
-}  // namespace
+}
 
 JavaDialog::JavaDialog(Launcher& launcher, bool selectMode, QWidget* parent, int recommendedMajor)
     : QDialog(parent), L(launcher), selectMode_(selectMode), recommended_(recommendedMajor) {
@@ -113,7 +113,6 @@ void JavaDialog::updateButtons() {
 }
 
 void JavaDialog::refresh() {
-    // Сначала то, что уже стоит (без сети), потом полный список от Mojang
     runtimes_ = L.installedJavaRuntimes();
     render();
     status_->setText(T("Получаю список Java..."));

@@ -22,7 +22,6 @@
 #include "Common.h"
 #include "mods.hpp"
 
-// PNG/JPEG/GIF/SVG декодирует сам Qt, WebP — libwebp (если лаунчер собран с ним)
 inline QImage decodeImage(const std::string& bytes) {
     QImage img;
     if (bytes.empty()) return img;
@@ -56,8 +55,6 @@ inline QPixmap roundedPixmap(const QImage& img, int size, qreal dpr) {
     return pm;
 }
 
-// Кэш загруженных картинок (url -> картинка). Только для потока интерфейса.
-// Пустая картинка = загрузить не удалось (повторно не пробуем).
 inline QHash<QString, QImage>& imageCache() {
     static QHash<QString, QImage> cache;
     return cache;
@@ -72,9 +69,6 @@ inline QThreadPool* imagePool() {
     return pool;
 }
 
-// Загружает картинку в фоне (с дисковым кэшем) и кладёт в imageCache().
-// done(url) вызывается в потоке интерфейса, только если ctx ещё жив.
-// maxSize > 0 — уменьшить до этого размера (для иконок).
 inline void requestImage(QObject* ctx, const fs::path& cacheDir, const QString& url, int maxSize,
                          std::function<void(const QString&)> done) {
     if (url.isEmpty()) return;
@@ -97,8 +91,6 @@ inline void requestImage(QObject* ctx, const fs::path& cacheDir, const QString& 
     });
 }
 
-// QTextBrowser, который сам подгружает картинки из интернета (описания модов).
-// Большие картинки уменьшаются по ширине окна.
 class RemoteTextBrowser : public QTextBrowser {
 public:
     explicit RemoteTextBrowser(fs::path cacheDir, QWidget* parent = nullptr)

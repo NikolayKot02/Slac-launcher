@@ -42,9 +42,9 @@
 namespace {
 
 struct TypeWords {
-    QString title;     // «Моды»
-    QString many;      // «моды»
-    QString genitive;  // «модов»
+    QString title;
+    QString many;
+    QString genitive;
 };
 
 TypeWords words(ContentType t) {
@@ -63,8 +63,6 @@ QString sizeText(long long b) {
     return QString::number(b) + T(" Б");
 }
 
-// Окно выбора обновлений: список модов с новыми версиями, у каждого галочка.
-// Возвращает false, если нажали «Отмена». У снятых галочкой обновление убирается (hasUpdate() == false).
 bool chooseUpdates(QWidget* parent, std::vector<InstalledItem>& items, const QString& note) {
     QDialog dlg(parent);
     dlg.setWindowTitle(T("Обновления"));
@@ -135,14 +133,13 @@ bool chooseUpdates(QWidget* parent, std::vector<InstalledItem>& items, const QSt
     for (int r = 0; r < list->count(); r++) {
         if (list->item(r)->checkState() == Qt::Checked) continue;
         InstalledItem& it = items[static_cast<size_t>(list->item(r)->data(Qt::UserRole).toInt())];
-        it.newFileName.clear();  // не обновлять
+        it.newFileName.clear();
         it.newUrl.clear();
         it.newVersion.clear();
     }
     return true;
 }
 
-// ---------------- страница «Моды / Ресурспаки / Шейдеры» ----------------
 class ContentPage : public QWidget {
 public:
     ContentPage(Launcher& launcher, Instance* inst, ContentType type, QWidget* parent = nullptr)
@@ -152,7 +149,6 @@ public:
         root->setContentsMargins(0, 0, 0, 0);
         root->setSpacing(16);
 
-        // ---- кнопки слева ----
         auto* side = new QVBoxLayout;
         side->setSpacing(8);
         updateBtn_ = new QPushButton(T("Обновить ") + w.many);
@@ -191,7 +187,6 @@ public:
         sideWrap->setFixedWidth(210);
         root->addWidget(sideWrap);
 
-        // ---- список справа ----
         auto* right = new QVBoxLayout;
         right->setSpacing(8);
         auto* head = new QHBoxLayout;
@@ -212,7 +207,6 @@ public:
         right->addWidget(status_);
         root->addLayout(right, 1);
 
-        // ---- подсказки ----
         if (type_ == ContentType::Mod && inst_->loader == "vanilla") {
             hint_->setText(T("Моды работают только в сборках с загрузчиком модов (Fabric, Quilt, Forge или NeoForge)."));
             downloadBtn_->setEnabled(false);
@@ -248,7 +242,6 @@ public:
     }
 
 protected:
-    // Клик по квадратику слева — включить/выключить этот мод; Пробел — выбранные
     bool eventFilter(QObject* obj, QEvent* ev) override {
         if (obj == list_->viewport()) {
             const auto t = ev->type();
@@ -259,7 +252,7 @@ protected:
                 if (it && me->button() == Qt::LeftButton && (it->flags() & Qt::ItemIsUserCheckable) &&
                     pos.x() - list_->visualItemRect(it).left() < 34) {
                     if (t == QEvent::MouseButtonPress) toggleOne(it->data(Qt::UserRole).toInt());
-                    return true;  // список сам галочку не переключает
+                    return true;
                 }
             }
         } else if (obj == list_ && ev->type() == QEvent::KeyPress) {
@@ -282,7 +275,6 @@ public:
         if (!loaded_) reload();
     }
 
-    // Перечитать папку и опознать файлы по сети
     void reload() {
         loaded_ = true;
         items_ = scanInstalled(*inst_, type_);
@@ -374,7 +366,7 @@ private:
             auto* row = new QWidget;
             row->setAttribute(Qt::WA_TransparentForMouseEvents);
             auto* h = new QHBoxLayout(row);
-            h->setContentsMargins(36, 6, 12, 6);  // слева место под квадратик
+            h->setContentsMargins(36, 6, 12, 6);
             h->setSpacing(12);
             auto* icon = new QLabel;
             icon->setFixedSize(36, 36);
@@ -430,12 +422,11 @@ private:
 
     void openCatalog() {
         ModsDialog dlg(L, *inst_, type_, this);
-        dlg.setWindowModality(Qt::WindowModal);  // блокирует только окно сборки, не главное
+        dlg.setWindowModality(Qt::WindowModal);
         dlg.exec();
         if (dlg.changed()) reload();
     }
 
-    // Квадратик у одного мода
     void toggleOne(int i) {
         if (busy_ || i < 0 || i >= static_cast<int>(items_.size()) || items_[static_cast<size_t>(i)].isDir) return;
         InstalledItem& it = items_[static_cast<size_t>(i)];
@@ -444,11 +435,9 @@ private:
         } catch (const std::exception& e) {
             QMessageBox::warning(this, "Slac Launcher", qs(it.fileName) + ": " + qs(e.what()));
         }
-        // перерисовываем после обработки клика, а не посреди него
         QMetaObject::invokeMethod(this, [this] { render(); }, Qt::QueuedConnection);
     }
 
-    // Правый клик по моду
     void showMenu(const QPoint& pos) {
         QListWidgetItem* clicked = list_->itemAt(pos);
         if (!clicked) return;
@@ -492,7 +481,6 @@ private:
         else if (chosen == folder) QDesktopServices::openUrl(QUrl::fromLocalFile(qpath(contentDir(*inst_, type_))));
     }
 
-    // «Изменить версию»: окно со списком версий, затем замена файла
     void changeVersion() {
         if (busy_) return;
         const auto sel = selectedIndexes();
@@ -503,7 +491,7 @@ private:
         if (dlg.exec() != QDialog::Accepted) return;
         const ModVersion v = dlg.selected();
         const QString title = qs(item.displayTitle());
-        ++token_;  // отменяем незаконченное опознавание
+        ++token_;
         setBusy(true, QString(T("Ставлю %1 %2...")).arg(title, qs(v.name)));
         auto work = std::make_shared<InstalledItem>(item);
         const Instance inst = *inst_;
@@ -521,7 +509,6 @@ private:
         if (busy_) return;
         auto idx = selectedIndexes();
         if (idx.empty()) return;
-        // если среди выбранных есть включённые — выключаем все, иначе включаем
         bool anyEnabled = false;
         for (auto i : idx)
             if (items_[i].enabled && !items_[i].isDir) anyEnabled = true;
@@ -560,10 +547,9 @@ private:
         if (!errors.isEmpty()) QMessageBox::warning(this, "Slac Launcher", errors.join("\n"));
     }
 
-    // «Обновить»: ищем новые версии, показываем список и после подтверждения ставим
     void checkAndUpdate() {
         if (busy_) return;
-        ++token_;  // отменяем незаконченное опознавание
+        ++token_;
         setBusy(true, T("Проверяю обновления..."));
         auto res = std::make_shared<std::vector<InstalledItem>>();
         auto found = std::make_shared<int>(0);
@@ -597,7 +583,6 @@ private:
                     QMessageBox::information(this, T("Обновления"), T("Новых версий нет.") + unknownNote);
                     return;
                 }
-                // окно со списком: галочками выбираем, что обновлять
                 if (chooseUpdates(this, items_, unknownNote)) applyUpdates();
                 else render();
             });
@@ -668,7 +653,6 @@ private:
     QPushButton* changeVerBtn_ = nullptr;
 };
 
-// ---------------- страница «Консоль» ----------------
 class ConsolePage : public QWidget {
 public:
     ConsolePage(Launcher& launcher, Instance* inst, QWidget* parent = nullptr)
@@ -691,12 +675,17 @@ public:
         stopBtn_->setProperty("variant", "danger");
         top->addWidget(state_, 1);
         top->addWidget(autoScroll_);
-        top->addWidget(copy);
-        top->addWidget(shareBtn_);
-        top->addWidget(clear);
-        top->addWidget(logs);
-        top->addWidget(stopBtn_);
         root->addLayout(top);
+        auto* buttons = new QHBoxLayout;
+        buttons->setSpacing(8);
+        for (QPushButton* b : {copy, shareBtn_, clear, logs}) {
+            b->setMinimumWidth(b->sizeHint().width());
+            buttons->addWidget(b);
+        }
+        buttons->addStretch(1);
+        stopBtn_->setMinimumWidth(stopBtn_->sizeHint().width());
+        buttons->addWidget(stopBtn_);
+        root->addLayout(buttons);
 
         view_ = new QPlainTextEdit;
         view_->setObjectName("console");
@@ -737,7 +726,6 @@ public:
         view_->setUpdatesEnabled(false);
         QStringList lines = GameLog::instance().lines(name());
         if (!GameLog::instance().hasSession(name())) {
-            // игра в этот раз не запускалась — показываем лог прошлого запуска
             try {
                 const std::string text = readFile(inst_->dir / "console.log");
                 if (!text.empty()) {
@@ -783,7 +771,6 @@ private:
         if (autoScroll_->isChecked()) view_->verticalScrollBar()->setValue(view_->verticalScrollBar()->maximum());
     }
 
-    // «Поделиться», как в Prism Launcher: лог загружается на mclo.gs, ссылка копируется в буфер обмена
     void share() {
         QString text = view_->toPlainText();
         if (text.trimmed().isEmpty()) {
@@ -795,7 +782,6 @@ private:
                                     "прочитать. В логе может быть ваш ник и названия папок.\n\nЗагрузить?")) !=
             QMessageBox::Yes)
             return;
-        // путь к папке пользователя (в нём имя учётной записи Windows) заменяем на ~
         for (const QString& home : {QDir::homePath(), QDir::toNativeSeparators(QDir::homePath())})
             text.replace(home, "~", Qt::CaseInsensitive);
 
@@ -845,9 +831,8 @@ private:
     QPlainTextEdit* view_ = nullptr;
 };
 
-}  // namespace
+}
 
-// Окно «Наборы данных» мира: тот же раздел, что «Моды», только файлы лежат в saves/<мир>/datapacks
 void openDataPacksWindow(QWidget* parent, Launcher& L, const Instance& inst, const fs::path& worldDir, const QString& worldName) {
     QDialog dlg(parent);
     dlg.setWindowTitle(T("Наборы данных — ") + worldName);
@@ -858,7 +843,7 @@ void openDataPacksWindow(QWidget* parent, Launcher& L, const Instance& inst, con
     v->setSpacing(10);
     v->addWidget(makeLabel(T("Наборы данных — ") + worldName, "h2"));
     Instance worldInst = inst;
-    worldInst.contentRoot = worldDir;  // контент ставится в папку мира
+    worldInst.contentRoot = worldDir;
     auto* page = new ContentPage(L, &worldInst, ContentType::DataPack);
     v->addWidget(page, 1);
     auto* bottom = new QHBoxLayout;
@@ -872,12 +857,9 @@ void openDataPacksWindow(QWidget* parent, Launcher& L, const Instance& inst, con
     dlg.exec();
 }
 
-// ---------------- окно ----------------
-
 InstanceDialog::InstanceDialog(Launcher& launcher, const Instance& instance, QWidget* parent, int page)
     : QDialog(parent), L(launcher), inst_(instance) {
     resize(1060, 680);
-    // Самостоятельное окно: своя кнопка на панели задач, главное окно остаётся доступным
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowFlags(Qt::Window | Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint);
     setModal(false);
@@ -1012,7 +994,6 @@ QWidget* InstanceDialog::buildGeneral() {
     openConsole_->setChecked(inst_.openConsole);
     v->addWidget(openConsole_);
     connect(openConsole_, &QCheckBox::toggled, this, [this](bool on) {
-        // сохраняем сразу, без кнопки «Сохранить»
         Instance cur = inst_;
         cur.openConsole = on;
         try {
@@ -1075,7 +1056,7 @@ void InstanceDialog::saveGeneral() {
         QMessageBox::critical(this, T("Настройки сборки"), qs(e.what()));
         return;
     }
-    inst_ = next;  // страницы контента смотрят на inst_ — путь обновится и у них
+    inst_ = next;
     updateHeader();
     genStatus_->setText(T("Сохранено"));
     emit changed(oldName, qs(inst_.name));
@@ -1084,13 +1065,10 @@ void InstanceDialog::saveGeneral() {
 void InstanceDialog::showPage(int page) { nav_->setCurrentRow(qBound(0, page, PageCount - 1)); }
 
 void InstanceDialog::closeEvent(QCloseEvent* e) {
-    // моды/ресурспаки могли поменяться — главное окно обновит карточку
     emit changed(qs(inst_.name), qs(inst_.name));
     QDialog::closeEvent(e);
 }
 int InstanceDialog::currentPage() const { return nav_->currentRow(); }
-
-// ---------------- раздел «Версия» ----------------
 
 QWidget* InstanceDialog::buildVersion() {
     auto* page = new QWidget;
@@ -1171,14 +1149,13 @@ void InstanceDialog::loadMcList() {
         this, [res, cache]() { *res = fetchMcVersions(cache); },
         [this, res](const QString& err) {
             if (!err.isEmpty()) {
-                mcLoaded_ = false;  // попробуем снова при следующем открытии раздела
+                mcLoaded_ = false;
                 verStatus_->setText(err);
                 return;
             }
             verStatus_->clear();
             verApply_->setEnabled(true);
             mcAll_ = *res;
-            // текущая версия — снапшот или старая? тогда сразу показываем все
             snapshots_->blockSignals(true);
             for (const auto& m : mcAll_)
                 if (m.id == inst_.mcVersion && m.type != "release") snapshots_->setChecked(true);
@@ -1218,7 +1195,7 @@ void InstanceDialog::loadLoaderList() {
     runAsync(
         this, [res, loader, mc]() { *res = fetchLoaderVersions(ss(loader), ss(mc)); },
         [this, res, token, loader, mc](const QString& err) {
-            if (token != lvToken_) return;  // пользователь уже выбрал другое
+            if (token != lvToken_) return;
             lvBox_->clear();
             if (!err.isEmpty() || res->empty()) {
                 lvBox_->addItem(err.isEmpty()
@@ -1291,7 +1268,6 @@ void InstanceDialog::applyVersion() {
                 QMessageBox::critical(this, T("Версия"), err);
                 return;
             }
-            // Берём только поля версии: имя и прочее могли поменять, пока шла загрузка
             Instance next = inst_;
             next.mcVersion = res->mcVersion;
             next.loader = res->loader;
@@ -1306,7 +1282,7 @@ void InstanceDialog::applyVersion() {
             inst_ = next;
             updateHeader();
             verStatus_->setText(T("Версия изменена"));
-            fillMcList();  // обновить пометки «(текущая)»
+            fillMcList();
             emit changed(qs(inst_.name), qs(inst_.name));
         });
 }

@@ -19,7 +19,6 @@ bool startsWith(const std::string& s, const char* p) { return s.rfind(p, 0) == 0
 
 const char* kExts[] = {".json", ".json5", ".toml", ".properties", ".cfg", ".ini", ".yml", ".yaml"};
 
-// Конец строки в кавычках, начиная с позиции открывающей кавычки; npos — не закрыта
 size_t closingQuote(const std::string& s, size_t open) {
     const char q = s[open];
     for (size_t i = open + 1; i < s.size(); i++) {
@@ -58,7 +57,7 @@ bool isInt(const std::string& v) { return std::regex_match(v, std::regex(R"([-+]
 bool isFloat(const std::string& v) {
     return std::regex_match(v, std::regex(R"([-+]?(\d+\.\d*|\.\d+|\d+)([eE][-+]?\d+)?[fFdD]?)")) && !isInt(v);
 }
-}  // namespace
+}
 
 fs::path configDir(const Instance& inst) { return inst.gameDir() / "config"; }
 
@@ -107,11 +106,11 @@ ConfigFile parseConfigFile(const fs::path& path) {
     const std::string ext = lower(path.extension().string());
     const bool yaml = ext == ".yml" || ext == ".yaml";
     const bool json = ext == ".json" || ext == ".json5";
-    const bool hashComments = !json;  // в toml/yaml/properties/cfg после значения может идти # комментарий
+    const bool hashComments = !json;
 
     std::string tomlSection;
-    std::vector<std::string> braces;                  // json / cfg: имена вложенных объектов ("" — безымянный)
-    std::vector<std::pair<size_t, std::string>> yamlStack;  // yaml: отступ и имя
+    std::vector<std::string> braces;
+    std::vector<std::pair<size_t, std::string>> yamlStack;
     std::string pendingComment;
     bool inBlockComment = false;
     int arrayDepth = 0;
@@ -123,8 +122,7 @@ ConfigFile parseConfigFile(const fs::path& path) {
         for (auto& y : yamlStack) s += (s.empty() ? "" : ".") + y.second;
         return s;
     };
-    bool sawContent = false;  // уже были секции или настройки (для комментария-шапки файла)
-    // Начало секции: комментарий над ней становится её описанием
+    bool sawContent = false;
     auto beginSection = [&] {
         sawContent = true;
         if (pendingComment.empty()) return;
@@ -136,7 +134,6 @@ ConfigFile parseConfigFile(const fs::path& path) {
     auto addComment = [&](const std::string& c) {
         const std::string t = trim(c);
         if (t.empty()) return;
-        // декоративные разделители вроде ##### или // ------ не нужны
         if (t.find_first_not_of("-=*#/_~+.<>| ") == std::string::npos) return;
         if (!pendingComment.empty()) pendingComment += "\n";
         pendingComment += t;
@@ -153,13 +150,13 @@ ConfigFile parseConfigFile(const fs::path& path) {
             if (end != std::string::npos) inBlockComment = false;
             continue;
         }
-        if (arrayDepth > 0) {  // многострочный массив — пропускаем до закрытия
+        if (arrayDepth > 0) {
             for (char c : t) arrayDepth += c == '[' ? 1 : c == ']' ? -1 : 0;
             if (arrayDepth < 0) arrayDepth = 0;
             continue;
         }
         if (t.empty()) {
-            if (!sawContent && f.header.empty()) f.header = pendingComment;  // описание файла в самом начале
+            if (!sawContent && f.header.empty()) f.header = pendingComment;
             pendingComment.clear();
             continue;
         }
@@ -173,7 +170,7 @@ ConfigFile parseConfigFile(const fs::path& path) {
             addComment(t.substr(t[0] == '/' ? 2 : 1));
             continue;
         }
-        if (!json && !yaml && t.front() == '[' && t.back() == ']') {  // [секция] в toml / ini
+        if (!json && !yaml && t.front() == '[' && t.back() == ']') {
             std::string s = t;
             while (!s.empty() && (s.front() == '[' || s.back() == ']')) {
                 if (s.front() == '[') s.erase(0, 1);
@@ -198,16 +195,15 @@ ConfigFile parseConfigFile(const fs::path& path) {
         }
         if (yaml) {
             while (!yamlStack.empty() && yamlStack.back().first >= indent) yamlStack.pop_back();
-            if (startsWith(t, "- ")) continue;  // элемент списка yaml
+            if (startsWith(t, "- ")) continue;
         }
 
-        // ---- ключ ----
         size_t p = indent;
         std::string key;
         bool forgeTyped = false;
         if (!json && !yaml && t.size() > 2 && std::isupper(static_cast<unsigned char>(t[0])) && t[1] == ':' &&
             t.find('=') != std::string::npos) {
-            forgeTyped = true;  // cfg Forge: B:name=true
+            forgeTyped = true;
             p += 2;
         }
         if (line[p] == '"' || line[p] == '\'') {
@@ -217,7 +213,7 @@ ConfigFile parseConfigFile(const fs::path& path) {
             p = cq + 1;
             while (p < line.size() && (line[p] == ' ' || line[p] == '\t')) p++;
             if (p >= line.size() || (line[p] != ':' && line[p] != '=')) {
-                if (p < line.size() && line[p] == '{') {  // cfg: "name" {
+                if (p < line.size() && line[p] == '{') {
                     braces.push_back(key);
                     beginSection();
                 }
@@ -226,7 +222,7 @@ ConfigFile parseConfigFile(const fs::path& path) {
         } else {
             size_t sep = forgeTyped ? line.find('=', p) : line.find_first_of("=:", p);
             if (sep == std::string::npos) {
-                if (t.back() == '{') {  // cfg: name {
+                if (t.back() == '{') {
                     braces.push_back(trim(t.substr(0, t.size() - 1)));
                     beginSection();
                 }
@@ -237,10 +233,9 @@ ConfigFile parseConfigFile(const fs::path& path) {
             p = sep;
             if (key.empty()) continue;
         }
-        p++;  // за разделителем
+        p++;
         while (p < line.size() && (line[p] == ' ' || line[p] == '\t')) p++;
 
-        // ---- значение ----
         const std::string rest = p < line.size() ? line.substr(p) : std::string();
         const std::string rt = trim(rest);
         if (rt.empty()) {
@@ -272,7 +267,6 @@ ConfigFile parseConfigFile(const fs::path& path) {
         e.comment = pendingComment;
         e.line = li;
         pendingComment.clear();
-        // комментарий в той же строке после значения:  key = 5  # пояснение  /  "key": 5, // пояснение
         auto inlineComment = [&](size_t from) {
             std::string c;
             if (hashComments) {
@@ -287,7 +281,7 @@ ConfigFile parseConfigFile(const fs::path& path) {
         std::string inl;
         if (line[p] == '"' || line[p] == '\'') {
             const size_t cq = closingQuote(line, p);
-            if (cq == std::string::npos) continue;  // многострочная строка — не трогаем
+            if (cq == std::string::npos) continue;
             e.quote = line[p];
             e.value = unescape(line.substr(p + 1, cq - p - 1));
             e.valueStart = p;
@@ -311,7 +305,6 @@ ConfigFile parseConfigFile(const fs::path& path) {
                 }
             }
             std::string v = line.substr(p, end - p);
-            // хвост: пробелы и запятая (json)
             while (!v.empty() && (std::isspace(static_cast<unsigned char>(v.back())) || (json && v.back() == ',')))
                 v.pop_back();
             if (v.empty()) continue;
@@ -319,13 +312,12 @@ ConfigFile parseConfigFile(const fs::path& path) {
             if (lv == "true" || lv == "false") e.type = ConfigEntry::Type::Bool;
             else if (isInt(v)) e.type = ConfigEntry::Type::Int;
             else if (isFloat(v)) e.type = ConfigEntry::Type::Float;
-            else if (json || lv == "null" || lv == "~") continue;  // json без кавычек — не строка
+            else if (json || lv == "null" || lv == "~") continue;
             else e.type = ConfigEntry::Type::String;
             e.value = v;
             e.valueStart = p;
             e.valueLen = v.size();
         }
-        // "_comment": "текст" — в json так пишут пояснения; это не настройка, а комментарий к следующей
         const std::string lk = lower(e.key);
         if (e.type == ConfigEntry::Type::String &&
             (lk == "_comment" || lk == "__comment" || lk == "//" || lk == "_comments" || lk == "comment_")) {
@@ -348,7 +340,6 @@ void setConfigValue(ConfigFile& f, size_t idx, const std::string& value) {
         token = std::string(1, e.quote) + escape(value, e.quote) + std::string(1, e.quote);
     } else if (e.type == ConfigEntry::Type::Bool) {
         const bool on = lower(value) == "true";
-        // сохраняем стиль записи: true / True / TRUE
         if (!e.value.empty() && std::isupper(static_cast<unsigned char>(e.value[0])))
             token = (e.value.size() > 1 && std::isupper(static_cast<unsigned char>(e.value[1]))) ? (on ? "TRUE" : "FALSE")
                                                                                                     : (on ? "True" : "False");

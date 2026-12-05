@@ -22,7 +22,7 @@ std::string lower(std::string s) {
 
 struct Ver {
     std::vector<long long> nums;
-    std::string pre;  // всё после '-'
+    std::string pre;
 };
 
 Ver parse(std::string v) {
@@ -52,7 +52,6 @@ Ver parse(std::string v) {
     return r;
 }
 
-// Сравнение суффиксов по частям через точку: числа как числа, остальное как строки
 int comparePre(const std::string& a, const std::string& b) {
     size_t i = 0, j = 0;
     while (i < a.size() || j < b.size()) {
@@ -74,7 +73,7 @@ int comparePre(const std::string& a, const std::string& b) {
     }
     return 0;
 }
-}  // namespace
+}
 
 bool isNewerVersion(const std::string& a, const std::string& b) {
     const Ver va = parse(a), vb = parse(b);
@@ -84,11 +83,10 @@ bool isNewerVersion(const std::string& a, const std::string& b) {
         const long long y = i < vb.nums.size() ? vb.nums[i] : 0;
         if (x != y) return x > y;
     }
-    if (va.pre.empty() != vb.pre.empty()) return va.pre.empty();  // 1.0.0 новее 1.0.0-dev
+    if (va.pre.empty() != vb.pre.empty()) return va.pre.empty();
     return comparePre(va.pre, vb.pre) > 0;
 }
 
-// "https://github.com/owner/name(.git)(/)" или "owner/name" -> "owner/name"
 std::string normalizeGithubRepo(std::string r) {
     for (const char* p : {"https://", "http://"})
         if (r.rfind(p, 0) == 0) r.erase(0, std::string(p).size());
@@ -124,7 +122,7 @@ ReleaseInfo fetchLatestRelease(const std::string& repoIn) {
         const std::string name = str(a, "name");
         const std::string l = lower(name);
         const long long size = a.value("size", 0LL);
-        if (l.find("arm64") != std::string::npos || l.find("aarch64") != std::string::npos) continue;  // нужен x64
+        if (l.find("arm64") != std::string::npos || l.find("aarch64") != std::string::npos) continue;
         if (info.setupUrl.empty() && l.find("setup") != std::string::npos && endsWith(l, ".exe")) {
             info.setupUrl = str(a, "browser_download_url");
             info.setupName = name;

@@ -8,8 +8,6 @@ class QLabel;
 class QListWidget;
 class QPushButton;
 
-// Раздел «Миры» окна сборки: список миров (saves) и кнопки «Добавить», «Переименовать», «Копировать»,
-// «Удалить», «Наборы данных», «Сохранить в zip», «Папка».
 class WorldsPage : public QWidget {
 public:
     WorldsPage(Launcher& launcher, Instance* inst, QWidget* parent = nullptr);
@@ -17,7 +15,7 @@ public:
     void reload();
 
 private:
-    int current() const;  // индекс выбранного мира в worlds_ или -1
+    int current() const;
     void updateButtons();
     void addWorld(bool fromFolder);
     void renameWorldDialog();
@@ -43,7 +41,6 @@ private:
     QPushButton* exportBtn_ = nullptr;
 };
 
-// Раздел «Сервера»: список серверов игры (servers.dat) — добавить, изменить, удалить, порядок.
 class ServersPage : public QWidget {
 public:
     ServersPage(Launcher& launcher, Instance* inst, QWidget* parent = nullptr);
@@ -53,7 +50,7 @@ public:
 private:
     int current() const;
     void updateButtons();
-    void editServer(int index);  // -1 — новый
+    void editServer(int index);
     void deleteSelected();
     void move(int delta);
     void save();

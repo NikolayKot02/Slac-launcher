@@ -12,7 +12,6 @@ std::vector<McVersion> fetchMcVersions(const fs::path& cacheFile) {
             writeFile(cacheFile, body);
         }
     } catch (const std::exception&) {
-        // нет сети: пробуем кэш
     }
     if (body.empty() && fs::exists(cacheFile)) body = readFile(cacheFile);
 
@@ -32,7 +31,6 @@ std::vector<McVersion> fetchMcVersions(const fs::path& cacheFile) {
 }
 
 namespace {
-// Все <version> из maven-metadata.xml
 std::vector<std::string> mavenVersions(const std::string& url) {
     auto r = httpGet(url);
     if (r.status != 200)
@@ -49,7 +47,6 @@ std::vector<std::string> mavenVersions(const std::string& url) {
     return out;
 }
 
-// Числа версии по порядку: "47.2.0-beta" -> 47, 2, 0
 std::vector<long long> versionNumbers(const std::string& v) {
     std::vector<long long> n;
     long long cur = 0;
@@ -76,7 +73,6 @@ void sortNewestFirst(std::vector<LoaderVersion>& v) {
     });
 }
 
-// NeoForge нумерует версии по Minecraft: 1.21.1 -> 21.1.x, 1.21 -> 21.0.x, 26.1 -> 26.1.0.x, 26.1.2 -> 26.1.2.x
 std::string neoforgePrefix(const std::string& mc) {
     std::vector<std::string> parts;
     std::string cur;
@@ -93,11 +89,10 @@ std::string neoforgePrefix(const std::string& mc) {
     while (parts.size() < 3) parts.push_back("0");
     return parts[0] + "." + parts[1] + "." + parts[2] + ".";
 }
-}  // namespace
+}
 
 std::vector<LoaderVersion> fetchLoaderVersions(const std::string& loader, const std::string& mcVersion) {
     if (loader == "forge") {
-        // версии вида "1.20.1-47.2.0" (у старых бывает хвост "-1.7.10"); храним часть после "<mc>-"
         std::vector<LoaderVersion> out;
         const std::string prefix = mcVersion + "-";
         for (auto& v : mavenVersions("https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml"))

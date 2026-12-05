@@ -23,7 +23,6 @@
 
 namespace {
 
-// Один файл конфига: строка-заголовок со стрелкой, по нажатию раскрываются настройки
 class FileCard : public QFrame {
 public:
     FileCard(const fs::path& full, const QString& rel, const Instance* inst, QWidget* parent = nullptr)
@@ -75,7 +74,6 @@ private:
         arrow_->setText(on ? QStringLiteral("▲") : QStringLiteral("▼"));
     }
 
-    // Строит строки настроек по содержимому файла (при первом раскрытии и после «Отменить»)
     void build() {
         built_ = true;
         while (QLayoutItem* it = bodyLayout_->takeAt(0)) {
@@ -98,7 +96,6 @@ private:
             return;
         }
 
-        // описание файла из комментария в его начале
         if (!file_->header.empty()) bodyLayout_->addWidget(commentLabel(file_->header, true));
 
         std::string lastSection = "\x01";
@@ -111,7 +108,6 @@ private:
                     s->setStyleSheet("color: #7d879c; font-weight: 600; padding-top: 8px;");
                     bodyLayout_->addWidget(s);
                 }
-                // комментарий над секцией
                 auto sc = file_->sectionComments.find(e.section);
                 if (sc != file_->sectionComments.end()) bodyLayout_->addWidget(commentLabel(sc->second, false));
             }
@@ -120,7 +116,6 @@ private:
         addFooter(true);
     }
 
-    // Комментарий из файла: целиком, с переносами строк. Очень длинный — сокращается, полный в подсказке.
     static QLabel* commentLabel(const std::string& text, bool fileHeader) {
         QString c = qs(text);
         const QString full = c;
@@ -155,7 +150,6 @@ private:
             else dirty_[idx] = v;
             updateFooter();
         };
-        // значения вида 1.5f / 10L — как текст, чтобы не потерять суффикс
         const bool suffixed = !value.isEmpty() && value.back().isLetter();
         if (e.type == ConfigEntry::Type::Bool) {
             auto* sw = new ToggleSwitch;
@@ -256,10 +250,10 @@ private:
     QPushButton* save_ = nullptr;
     QPushButton* revert_ = nullptr;
     std::unique_ptr<ConfigFile> file_;
-    std::map<size_t, std::string> dirty_;  // индекс записи -> новое значение
+    std::map<size_t, std::string> dirty_;
 };
 
-}  // namespace
+}
 
 ConfigPage::ConfigPage(Launcher& launcher, Instance* inst, QWidget* parent) : QWidget(parent), L(launcher), inst_(inst) {
     auto* root = new QVBoxLayout(this);
@@ -317,7 +311,7 @@ void ConfigPage::reload() {
     cards_.clear();
     const auto files = listConfigFiles(*inst_);
     const fs::path dir = configDir(*inst_);
-    int pos = 1;  // после надписи empty_
+    int pos = 1;
     for (const auto& rel : files) {
         auto* card = new FileCard(dir / rel, QString::fromStdWString(rel.generic_wstring()), inst_);
         listLayout_->insertWidget(pos++, card);

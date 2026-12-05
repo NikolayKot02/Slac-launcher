@@ -53,7 +53,6 @@ std::string sha512File(const fs::path& p) {
     return hexOf(h, n);
 }
 
-// Отпечаток файла CurseForge: MurmurHash2 (seed 1) по содержимому без пробелов, табов и переводов строк
 uint32_t cfFingerprint(const fs::path& p) {
     std::ifstream in(p, std::ios::binary);
     std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -99,7 +98,6 @@ json cfPost(const std::string& path, const json& body, const ModApi& api) {
     return json::parse(r.body, nullptr, false);
 }
 
-// Папки и файлы сборки, которые не нужны в экспорте
 bool skipForExport(const std::string& rel, bool includeWorlds) {
     const std::string top = rel.substr(0, rel.find('/'));
     static const std::set<std::string> dirs = {"logs", "crash-reports", "screenshots", "natives", ".cache", "debug",
@@ -112,7 +110,6 @@ bool skipForExport(const std::string& rel, bool includeWorlds) {
     return files.count(file) > 0;
 }
 
-// Моды, ресурспаки, шейдеры, которые можно записать ссылкой
 bool linkable(const std::string& rel) {
     for (const char* d : {"mods/", "resourcepacks/", "shaderpacks/"})
         if (rel.rfind(d, 0) == 0 && rel.find('/', std::string(d).size()) == std::string::npos) return true;
@@ -132,7 +129,6 @@ void removeQuietly(const fs::path& p) {
     fs::remove_all(p, ec);
 }
 
-// Прогресс импорта в байтах (скачивание + распаковка), не чаще ~12 раз в секунду
 struct Tracker {
     PackProgress cb;
     long long done = 0, total = 0;
@@ -162,7 +158,6 @@ long long treeSize(ZipReader& zip, const std::string& prefix) {
     return s;
 }
 
-// Распаковывает все файлы из папки prefix архива в dir
 int extractTree(ZipReader& zip, const std::string& prefix, const fs::path& dir, const PackLog& log, Tracker& tr,
                 const std::atomic<bool>* cancel) {
     int n = 0;
@@ -188,7 +183,7 @@ void downloadChecked(const std::string& url, const fs::path& dst, const std::str
     try {
         downloadFile(url, dst, [&](long long n) { got += n; tr.add(n); }, cancel);
     } catch (...) {
-        tr.add(expectedSize - got);  // чтобы полоса не застревала на пропущенном файле
+        tr.add(expectedSize - got);
         throw;
     }
     if (expectedSize > got) tr.add(expectedSize - got);
@@ -198,7 +193,7 @@ void downloadChecked(const std::string& url, const fs::path& dst, const std::str
         throw std::runtime_error("SHA1 mismatch: " + dst.filename().string());
     }
 }
-}  // namespace
+}
 
 const char* packExtension(PackFormat f) {
     switch (f) {
@@ -209,10 +204,6 @@ const char* packExtension(PackFormat f) {
     return ".zip";
 }
 
-// ======================================================================
-// Экспорт
-// ======================================================================
-
 static PackExportResult exportPackImpl(const Instance& inst, const PackExportOptions& opt, const ModApi& api, const PackLog& log);
 
 PackExportResult exportPack(const Instance& inst, const PackExportOptions& opt, const ModApi& api, const PackLog& log) {
@@ -222,7 +213,7 @@ PackExportResult exportPack(const Instance& inst, const PackExportOptions& opt, 
         return exportPackImpl(inst, opt, api, log);
     } catch (...) {
         std::error_code ec;
-        fs::remove(opt.outFile, ec);  // недоделанный архив не оставляем
+        fs::remove(opt.outFile, ec);
         throw;
     }
 }
@@ -232,7 +223,6 @@ static PackExportResult exportPackImpl(const Instance& inst, const PackExportOpt
     const fs::path gd = inst.gameDir();
     const std::string name = opt.name.empty() ? inst.name : opt.name;
 
-    // все файлы сборки
     say(log, tl("Собираю файлы сборки..."));
     std::vector<std::string> files;
     std::error_code ec;
@@ -250,7 +240,6 @@ static PackExportResult exportPackImpl(const Instance& inst, const PackExportOpt
         }
     std::sort(files.begin(), files.end());
 
-    // ---------- свой формат: всё целиком ----------
     if (opt.format == PackFormat::Slac) {
         ZipWriter zip(opt.outFile);
         json meta = {{"format", 1},
@@ -273,7 +262,6 @@ static PackExportResult exportPackImpl(const Instance& inst, const PackExportOpt
         return res;
     }
 
-    // ---------- Modrinth / CurseForge: что можно записать ссылкой ----------
     std::vector<std::string> candidates;
     for (auto& f : files)
         if (linkable(f) && f.size() > 9 && f.substr(f.size() - 9) != ".disabled") candidates.push_back(f);
@@ -283,7 +271,7 @@ static PackExportResult exportPackImpl(const Instance& inst, const PackExportOpt
 
     if (opt.format == PackFormat::Modrinth) {
         say(log, tl("Ищу файлы на Modrinth..."));
-        std::map<std::string, std::string> sha1Of;  // путь -> sha1
+        std::map<std::string, std::string> sha1Of;
         json hashes = json::array();
         for (auto& f : candidates) {
             sha1Of[f] = sha1File(gd / fromU8(f));
@@ -356,7 +344,6 @@ static PackExportResult exportPackImpl(const Instance& inst, const PackExportOpt
         zip.addText("modlist.html", modlist);
     }
 
-    // всё остальное — в overrides/
     int n = 0;
     for (auto& f : files) {
         if (linked.count(f)) continue;
@@ -368,10 +355,6 @@ static PackExportResult exportPackImpl(const Instance& inst, const PackExportOpt
     res.bundled = n;
     return res;
 }
-
-// ======================================================================
-// Импорт
-// ======================================================================
 
 PackInfo readPackInfo(const fs::path& file) {
     ZipReader zip(file);
@@ -404,7 +387,6 @@ PackInfo readPackInfo(const fs::path& file) {
             info.loaderVersion = id.substr(dash + 1);
             if (l.value("primary", false)) break;
         }
-        // у старых паков Forge версия бывает вида "1.20.1-47.2.0"
         if (info.loader == "forge" && info.loaderVersion.rfind(info.mcVersion + "-", 0) == 0)
             info.loaderVersion = info.loaderVersion.substr(info.mcVersion.size() + 1);
     } else if (zip.has("slac-instance.json")) {
@@ -484,7 +466,7 @@ PackImportResult importPack(Launcher& L, const fs::path& file, const std::string
                 tr.setStage(tl("Скачиваю моды"));
                 json modIds = json::array();
                 for (auto& f : files) modIds.push_back(f.value("modId", 0));
-                std::map<long long, int> classOf;  // modId -> classId (моды / ресурспаки / шейдеры)
+                std::map<long long, int> classOf;
                 if (!modIds.empty()) {
                     json mods = cfPost("/mods", {{"modIds", modIds}}, api);
                     for (auto& m : mods.value("data", json::array())) classOf[m.value("id", 0LL)] = m.value("classId", 6);
@@ -530,7 +512,7 @@ PackImportResult importPack(Launcher& L, const fs::path& file, const std::string
             L.updateInstance(inst);
         }
     } catch (...) {
-        removeQuietly(inst.dir);  // не оставляем полусозданную сборку
+        removeQuietly(inst.dir);
         throw;
     }
     tr.done = tr.total;

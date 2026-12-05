@@ -7,8 +7,6 @@ class QLabel;
 class QListWidget;
 class QPushButton;
 
-// Установка Java из лаунчера: рантаймы Mojang (Java 8, 16, 17, 21, 25...).
-// В режиме выбора возвращает путь к javaw выбранной установленной Java.
 class JavaDialog : public QDialog {
     Q_OBJECT
 public:

@@ -4,20 +4,18 @@ project(SlacLauncher LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
-set(CMAKE_AUTORCC ON)  # resources/resources.qrc (логотип внутри exe)
+set(CMAKE_AUTORCC ON)
 if(WIN32)
-    enable_language(RC)  # иконка exe (resources/app.rc)
+    enable_language(RC)
 endif()
 
 find_package(CURL REQUIRED)
 find_package(OpenSSL REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
-find_package(miniz CONFIG REQUIRED)  # zip: экспорт и импорт сборок
+find_package(miniz CONFIG REQUIRED)
 find_package(Qt6 REQUIRED COMPONENTS Widgets Network)
-# WebP: у Qt нет встроенного декодера, а иконки Modrinth часто в .webp
 find_package(WebP CONFIG QUIET)
 
-# ---- ядро (без GUI): аккаунты, версии, сборки, моды ----
 add_library(slac_core STATIC
     src/util.cpp
     src/i18n.cpp
@@ -34,17 +32,15 @@ add_library(slac_core STATIC
     src/nbt.cpp
     src/worlds.cpp
 )
-# Версия лаунчера и репозиторий для обновлений задаются в src/updater.hpp,
-# встроенный ключ CurseForge — в src/launcher.hpp (kBuiltinCurseForgeKey)
 target_include_directories(slac_core PUBLIC src)
 target_link_libraries(slac_core PUBLIC
     CURL::libcurl
     OpenSSL::Crypto
     nlohmann_json::nlohmann_json
     miniz::miniz
+    crypt32
 )
 
-# ---- графический лаунчер ----
 add_executable(SlacLauncher WIN32
     src/gui/main.cpp
     src/gui/MainWindow.cpp
@@ -94,7 +90,6 @@ else()
     message(WARNING "libwebp не найден: иконки модов в формате WebP показываться не будут")
 endif()
 
-# Copy Qt runtime DLLs and the Windows platform plugin beside SlacLauncher.exe.
 if(WIN32)
     get_filename_component(_qt_install_prefix "${Qt6_DIR}/../../.." ABSOLUTE)
     find_program(WINDEPLOYQT_EXECUTABLE
@@ -113,7 +108,6 @@ if(WIN32)
             COMMENT "Deploying Qt runtime dependencies for SlacLauncher"
             VERBATIM
         )
-        # Переводы стандартных диалогов Qt (русский и украинский), если они есть в этой сборке Qt
         if(EXISTS "${_qt_install_prefix}/translations/qtbase_ru.qm" AND EXISTS "${_qt_install_prefix}/translations/qtbase_uk.qm")
         add_custom_command(TARGET SlacLauncher POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:SlacLauncher>/translations"
@@ -131,7 +125,6 @@ if(WIN32)
     endif()
 endif()
 
-# ---- консольная версия ----
 add_executable(slac-cli src/main.cpp)
 target_link_libraries(slac-cli PRIVATE slac_core)
 

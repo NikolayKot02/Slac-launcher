@@ -10,8 +10,6 @@
 namespace {
 const LanguageInfo kBuiltin[] = {{"en", "English"}, {"ru", "Русский"}, {"uk", "Українська"}};
 
-// Ключи в файлах переводов — английский текст. Где у разных русских строк одинаковый английский
-// (падежи, «Отмена»/«Отменить»…), ключ уточняется контекстом, чтобы каждая строка переводилась отдельно.
 const std::pair<const char*, const char*> kKeyOverrides[] = {
     {" шт. ", " pcs. "},
     {"✓ установлена", "✓ installed (feminine)"},
@@ -41,13 +39,12 @@ const std::pair<const char*, const char*> kKeyOverrides[] = {
 };
 
 struct KeyedEntry {
-    std::string key;  // английский ключ
+    std::string key;
     const char* ru;
     const char* en;
     const char* uk;
 };
 
-// Все строки лаунчера с английскими ключами (уникальными)
 const std::vector<KeyedEntry>& keyedEntries() {
     static const std::vector<KeyedEntry> list = [] {
         std::map<std::string, std::string> overrides;
@@ -57,7 +54,6 @@ const std::vector<KeyedEntry>& keyedEntries() {
         for (const auto& e : builtinTranslations()) {
             auto ov = overrides.find(e.ru);
             std::string key = ov != overrides.end() ? ov->second : std::string(e.en && *e.en ? e.en : e.ru);
-            // страховка: если новая строка совпала по-английски с уже существующей — номер в скобках
             if (int n = ++used[key]; n > 1) key += " (" + std::to_string(n) + ")";
             out.push_back({key, e.ru, e.en, e.uk});
         }
@@ -80,7 +76,6 @@ bool validCode(const std::string& c) {
     return true;
 }
 
-// Пишет файл, только если содержимое изменилось
 bool writeIfChanged(const fs::path& p, const std::string& data) {
     std::error_code ec;
     if (fs::exists(p, ec) && readFile(p) == data) return false;
@@ -151,7 +146,7 @@ slac-cli translations export <folder>
 
 and copy the **new keys** into the files here (do not overwrite translations edited in this repository).
 )";
-}  // namespace
+}
 
 std::vector<LanguageInfo> availableLanguages(const fs::path& cacheDir) {
     std::vector<LanguageInfo> out(std::begin(kBuiltin), std::end(kBuiltin));
@@ -165,7 +160,7 @@ std::vector<LanguageInfo> availableLanguages(const fs::path& cacheDir) {
         bool found = false;
         for (auto& e : out)
             if (e.code == code) {
-                if (!name.empty()) e.name = name;  // название из репозитория важнее
+                if (!name.empty()) e.name = name;
                 found = true;
             }
         if (!found) out.push_back({code, name.empty() ? code : name});
@@ -180,7 +175,6 @@ bool applyCachedTranslation(const fs::path& cacheDir) {
         clearTranslationOverlay();
         return false;
     }
-    // в файле ключи английские, а код лаунчера спрашивает по русскому тексту
     std::unordered_map<std::string, std::string> map;
     for (const auto& e : keyedEntries()) {
         auto it = j.find(e.key);
@@ -206,9 +200,9 @@ bool refreshTranslations(const std::string& repoIn, const std::string& branch, c
         const std::string code = l.is_object() ? l.value("code", "") : "";
         if (!validCode(code)) continue;
         const auto f = httpGet(rawUrl(repo, branch, code + ".json"));
-        if (f.status != 200) continue;  // язык объявлен, но файла ещё нет
+        if (f.status != 200) continue;
         const json t = json::parse(f.body, nullptr, false);
-        if (!t.is_object()) continue;    // битый файл не затирает рабочий кэш
+        if (!t.is_object()) continue;
         changed |= writeIfChanged(cacheDir / (code + ".json"), f.body);
     }
     return changed;
@@ -216,7 +210,6 @@ bool refreshTranslations(const std::string& repoIn, const std::string& branch, c
 
 std::vector<TranslationFileUpdate> updateTranslationFiles(const fs::path& dir) {
     std::vector<TranslationFileUpdate> report;
-    // какие файлы есть: из languages.json + template.json
     std::vector<std::string> codes;
     const json langs = readJsonFile(dir / "languages.json");
     if (langs.is_object() && langs.contains("languages") && langs["languages"].is_array())
@@ -239,7 +232,6 @@ std::vector<TranslationFileUpdate> updateTranslationFiles(const fs::path& dir) {
         u.file = fileName;
         for (const auto& e : keyedEntries()) {
             if (j.contains(e.key)) continue;
-            // встроенный перевод для en / ru / uk, для остальных языков и шаблона — пусто (перевести вручную)
             const char* v = code == "en" ? e.en : code == "ru" ? e.ru : code == "uk" ? e.uk : "";
             j[e.key] = v ? v : "";
             u.added.push_back(e.key);

@@ -20,12 +20,11 @@ QString formatTime(qint64 sec) {
     sec = std::max<qint64>(sec, 0);
     return QString("%1:%2").arg(sec / 60).arg(sec % 60, 2, 10, QChar('0'));
 }
-}  // namespace
+}
 
 ProgressDialog::ProgressDialog(QWidget* parent) : QDialog(parent) {
     setWindowTitle(T("Загрузка"));
     setWindowModality(Qt::ApplicationModal);
-    // без кнопки закрытия в заголовке: прервать можно только кнопкой «Отмена»
     setWindowFlags(Qt::Dialog | Qt::CustomizeWindowHint | Qt::WindowTitleHint);
     setFixedWidth(480);
 
@@ -83,7 +82,7 @@ void ProgressDialog::setProgress(long long done, long long total, const QString&
     QString info = formatBytes(static_cast<double>(done)) + " / " + formatBytes(static_cast<double>(total));
     const double secs = timer_.elapsed() / 1000.0;
     if (secs > 1.0 && done > 0) {
-        const double speed = static_cast<double>(done) / secs;  // средняя скорость с начала загрузки
+        const double speed = static_cast<double>(done) / secs;
         info += QStringLiteral("   •   ") + formatBytes(speed) + T("/с");
         info += T("   •   осталось ~") + formatTime(static_cast<qint64>((total - done) / speed));
     }

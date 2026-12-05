@@ -18,8 +18,7 @@ class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
     explicit MainWindow(Launcher& launcher, QWidget* parent = nullptr);
-    void retranslate();  // пересобрать окна на новом языке
-    // Импорт сборки из файла (перетащили в окно или открыли файл через лаунчер)
+    void retranslate();
     void openImport(const QString& file);
 
 protected:
@@ -42,10 +41,10 @@ private:
 
     void openAccounts();
     void openCreate(const QString& importFile = QString());
-    QString packFromDrop(const class QMimeData* mime) const;  // файл сборки из перетаскивания или пусто
+    QString packFromDrop(const class QMimeData* mime) const;
     QString statusBeforeDrag_;
     void openSettings();
-    void checkUpdates(bool silent = false);  // silent — тихая проверка при запуске
+    void checkUpdates(bool silent = false);
     void showUpdateDialog(const ReleaseInfo& rel);
     void openInstanceSettings(int page = 0);
     void stopGame();
@@ -80,9 +79,9 @@ private:
     QPushButton* instSettingsBtn = nullptr;
     QLabel* modsChip = nullptr;
     bool stopRequested_ = false;
-    QString runningName_;  // какая сборка сейчас запущена
+    QString runningName_;
     QPushButton* consoleBtn = nullptr;
-    QList<QPointer<InstanceDialog>> instWindows_;  // открытые окна сборок
+    QList<QPointer<InstanceDialog>> instWindows_;
     InstanceDialog* findInstanceWindow(const fs::path& dir);
     void openInstanceWindow(const Instance& in, int page);
     QPushButton* folderBtn = nullptr;

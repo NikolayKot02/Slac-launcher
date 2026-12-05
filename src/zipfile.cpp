@@ -18,7 +18,7 @@ FILE* openFile(const fs::path& p, const char* mode) {
 }
 
 std::string zipError(mz_zip_archive& z) { return mz_zip_get_error_string(mz_zip_get_last_error(&z)); }
-}  // namespace
+}
 
 std::string safeZipPath(const std::string& name) {
     std::string s = name;
@@ -26,7 +26,6 @@ std::string safeZipPath(const std::string& name) {
         if (c == '\\') c = '/';
     while (!s.empty() && s.front() == '/') s.erase(0, 1);
     if (s.empty() || s.find(':') != std::string::npos) return {};
-    // запрещаем выход за папку назначения
     size_t start = 0;
     while (start <= s.size()) {
         size_t end = s.find('/', start);
@@ -37,8 +36,6 @@ std::string safeZipPath(const std::string& name) {
     }
     return s;
 }
-
-// ---------------- запись ----------------
 
 struct ZipWriter::Impl {
     mz_zip_archive z{};
@@ -87,14 +84,12 @@ void ZipWriter::close() {
     if (!ok) throw std::runtime_error(tl("Не удалось записать архив"));
 }
 
-// ---------------- чтение ----------------
-
 struct ZipReader::Impl {
     mz_zip_archive z{};
     FILE* f = nullptr;
     bool open = false;
     std::vector<ZipEntry> entries;
-    std::vector<mz_uint> index;  // номер в архиве для entries[i]
+    std::vector<mz_uint> index;
 };
 
 ZipReader::ZipReader(const fs::path& file) : d(std::make_unique<Impl>()) {

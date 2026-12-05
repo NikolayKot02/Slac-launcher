@@ -3,8 +3,6 @@
 #include <QPainter>
 #include <QVariantAnimation>
 
-// Переключатель-«ползунок»: выключен — кружок слева (серый), включён — кружок справа (синий).
-// Обычная checkable-кнопка: сигналы toggled / clicked, setChecked().
 class ToggleSwitch : public QAbstractButton {
 public:
     explicit ToggleSwitch(QWidget* parent = nullptr) : QAbstractButton(parent) {
@@ -25,7 +23,6 @@ public:
         });
     }
 
-    // Без анимации (при первой установке значения)
     void setCheckedNow(bool on) {
         const bool b = blockSignals(true);
         setChecked(on);
@@ -65,5 +62,5 @@ protected:
 
 private:
     QVariantAnimation anim_;
-    double pos_ = 0.0;  // 0 — слева (выкл), 1 — справа (вкл)
+    double pos_ = 0.0;
 };

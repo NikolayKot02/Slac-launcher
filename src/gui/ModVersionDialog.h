@@ -8,13 +8,9 @@ class QLabel;
 class QListWidget;
 class QPushButton;
 
-// «Релиз» / «Бета» / «Альфа»
 QString versionTypeLabel(const std::string& type);
-// Строка для списка: «1.2.3  •  Релиз  •  2025-01-31»
 QString versionText(const ModVersion& v);
 
-// Окно выбора версии установленного мода (ресурспака, шейдера): список версий под сборку,
-// установленная отмечена. Саму замену делает вызывающий (switchVersion).
 class ModVersionDialog : public QDialog {
     Q_OBJECT
 public:

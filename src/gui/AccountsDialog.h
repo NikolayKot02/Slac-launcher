@@ -5,11 +5,9 @@
 class QListWidget;
 class QPushButton;
 
-// Индекс «основного» аккаунта (тот, под которым запускается игра). -1, если аккаунтов нет.
 int selectedAccountIndex(Launcher& L);
 void setSelectedAccount(Launcher& L, int index);
 
-// Окно управления аккаунтами: офлайн, Ely.by, Microsoft
 class AccountsDialog : public QDialog {
     Q_OBJECT
 public:

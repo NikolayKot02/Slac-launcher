@@ -10,7 +10,6 @@
 #include "accounts.hpp"
 #include "util.hpp"
 
-// Перевод текста интерфейса на текущий язык (см. i18n.hpp)
 inline QString T(const char* ru) { return QString::fromUtf8(tl(ru)); }
 
 inline QString qs(const std::string& s) {
@@ -35,7 +34,6 @@ inline QFrame* makeSeparator() {
     return f;
 }
 
-// Круглый аватар с первой буквой имени
 inline QPixmap avatarPixmap(const QString& name, const QColor& color, int size) {
     QPixmap pm(size, size);
     pm.fill(Qt::transparent);
@@ -85,7 +83,6 @@ inline QString loaderName(const std::string& loader) {
     return QStringLiteral("Vanilla");
 }
 
-// Подпись, которая обрезается многоточием, а не растягивает строку списка
 class ElidedLabel : public QLabel {
 public:
     using QLabel::QLabel;

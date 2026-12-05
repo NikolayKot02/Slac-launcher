@@ -22,7 +22,7 @@
 
 namespace {
 QString sizeMb(long long b) { return QString::number(b / 1048576.0, 'f', 1) + T(" МБ"); }
-}  // namespace
+}
 
 UpdateDialog::UpdateDialog(const ReleaseInfo& release, bool canInstall, QWidget* parent)
     : QDialog(parent), rel_(release),
@@ -74,7 +74,6 @@ UpdateDialog::UpdateDialog(const ReleaseInfo& release, bool canInstall, QWidget*
     buttons->addWidget(downloadBtn_);
     root->addLayout(buttons);
 
-    // что будем качать
     const bool useSetup = !rel_.setupUrl.empty() && (installed_ || rel_.portableUrl.empty());
     const bool usePortable = !useSetup && !rel_.portableUrl.empty();
     if (!useSetup && !usePortable) {
@@ -109,7 +108,6 @@ void UpdateDialog::download() {
     const QString name = qs(useSetup ? rel_.setupName : rel_.portableName);
     total_ = useSetup ? rel_.setupSize : rel_.portableSize;
 
-    // установщик — во временную папку, архив — в «Загрузки», чтобы пользователь его нашёл
     const QString dir = useSetup
                             ? QStandardPaths::writableLocation(QStandardPaths::TempLocation) + "/SlacLauncher-update"
                             : QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
@@ -158,12 +156,10 @@ void UpdateDialog::finished(const QString& err) {
             downloadBtn_->setEnabled(true);
             return;
         }
-        // установщик заменит файлы лаунчера — освобождаем их
         accept();
         QCoreApplication::quit();
         return;
     }
-    // портативная версия: показываем скачанный архив
     status_->setText(T("Скачано: ") + QDir::toNativeSeparators(target_));
     QProcess::startDetached("explorer.exe", {"/select,", QDir::toNativeSeparators(target_)});
     downloadBtn_->setText(T("Готово"));

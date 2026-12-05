@@ -39,7 +39,6 @@ QString gameModeName(int mode, bool hardcore) {
     return {};
 }
 
-// Строка списка: иконка | название (жирным), подпись под ним
 QWidget* makeRow(const QPixmap& icon, const QString& title, const QString& subtitle) {
     auto* row = new QWidget;
     row->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -73,11 +72,7 @@ QVBoxLayout* sideColumn(QHBoxLayout* root) {
     root->addWidget(wrap);
     return side;
 }
-}  // namespace
-
-// ======================================================================
-// Миры
-// ======================================================================
+}
 
 WorldsPage::WorldsPage(Launcher& launcher, Instance* inst, QWidget* parent) : QWidget(parent), L(launcher), inst_(inst) {
     auto* root = new QHBoxLayout(this);
@@ -165,7 +160,6 @@ WorldsPage::WorldsPage(Launcher& launcher, Instance* inst, QWidget* parent) : QW
         else if (chosen == folder && current() >= 0)
             QDesktopServices::openUrl(QUrl::fromLocalFile(qpath(worlds_[static_cast<size_t>(current())].dir)));
     });
-    // пока идёт игра, миры не трогаем: игра держит их открытыми и перезапишет изменения
     connect(&GameLog::instance(), &GameLog::runningChanged, this, [this](const QString& name, bool) {
         if (name == qs(inst_->name)) updateButtons();
     });
@@ -320,10 +314,6 @@ void WorldsPage::openDataPacks() {
     openDataPacksWindow(this, L, *inst_, w.dir, qs(w.name));
 }
 
-// ======================================================================
-// Сервера
-// ======================================================================
-
 ServersPage::ServersPage(Launcher& launcher, Instance* inst, QWidget* parent) : QWidget(parent), L(launcher), inst_(inst) {
     auto* root = new QHBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
@@ -397,7 +387,7 @@ ServersPage::ServersPage(Launcher& launcher, Instance* inst, QWidget* parent) : 
     });
     connect(&GameLog::instance(), &GameLog::runningChanged, this, [this](const QString& name, bool running) {
         if (name != qs(inst_->name)) return;
-        if (!running) reload();  // игра могла поменять список
+        if (!running) reload();
         else updateButtons();
     });
     updateButtons();

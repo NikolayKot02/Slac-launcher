@@ -2,6 +2,12 @@
 
 #include <openssl/evp.h>
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <dpapi.h>
+
 #include <algorithm>
 #include <chrono>
 #include <iostream>
@@ -19,7 +25,49 @@ std::string Account::typeName() const {
     return "?";
 }
 
-// ---------- хранилище ----------
+static const std::string kEncMagic = "SLACENC1\n";
+
+static std::string dpapi(const std::string& in, bool encrypt) {
+    DATA_BLOB src{ static_cast<DWORD>(in.size()), reinterpret_cast<BYTE*>(const_cast<char*>(in.data())) };
+    DATA_BLOB dst{};
+    DATA_BLOB entropy{ 12, reinterpret_cast<BYTE*>(const_cast<char*>("SlacLauncher")) };
+    const BOOL ok = encrypt
+        ? CryptProtectData(&src, L"Slac Launcher accounts", &entropy, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &dst)
+        : CryptUnprotectData(&src, nullptr, &entropy, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &dst);
+    if (!ok) throw std::runtime_error("DPAPI error " + std::to_string(GetLastError()));
+    std::string out(reinterpret_cast<char*>(dst.pbData), dst.cbData);
+    SecureZeroMemory(dst.pbData, dst.cbData);
+    LocalFree(dst.pbData);
+    return out;
+}
+
+static std::string encryptAccounts(const std::string& plain) { return kEncMagic + dpapi(plain, true); }
+
+static json readAccountsFile(const fs::path& file, bool& wasPlain) {
+    wasPlain = false;
+    if (!fs::exists(file)) return json::array();
+    const std::string data = readFile(file);
+    std::string text;
+    if (data.rfind(kEncMagic, 0) == 0) {
+        try {
+            text = dpapi(data.substr(kEncMagic.size()), false);
+        } catch (const std::exception& e) {
+            std::error_code ec;
+            fs::copy_file(file, fs::path(file).concat(".unreadable"), fs::copy_options::overwrite_existing, ec);
+            std::cerr << "accounts: cannot decrypt (" << e.what() << ")\n";
+            return json::array();
+        }
+    } else {
+        text = data;
+        wasPlain = true;
+    }
+    json j = json::parse(text, nullptr, false);
+    if (!j.is_array()) {
+        wasPlain = false;
+        return json::array();
+    }
+    return j;
+}
 
 static AccType typeFromName(const std::string& s) {
     if (s == "ely.by") return AccType::ElyBy;
@@ -30,7 +78,8 @@ static AccType typeFromName(const std::string& s) {
 void AccountStore::load(const fs::path& file) {
     file_ = file;
     accounts.clear();
-    json j = readJson(file, json::array());
+    bool wasPlain = false;
+    json j = readAccountsFile(file, wasPlain);
     for (auto& a : j) {
         Account acc;
         acc.type = typeFromName(a.value("type", "offline"));
@@ -41,6 +90,13 @@ void AccountStore::load(const fs::path& file) {
         acc.clientToken = a.value("clientToken", "");
         acc.oauth = a.value("oauth", false);
         accounts.push_back(acc);
+    }
+    if (wasPlain) {
+        try {
+            save();
+        } catch (const std::exception& e) {
+            std::cerr << "accounts: cannot encrypt (" << e.what() << ")\n";
+        }
     }
 }
 
@@ -55,17 +111,15 @@ void AccountStore::save() const {
                      {"clientToken", a.clientToken},
                      {"oauth", a.oauth} });
     }
-    writeJson(file_, j);
+    writeFile(file_, encryptAccounts(j.dump()));
 }
-
-// ---------- офлайн ----------
 
 std::string offlineUuid(const std::string& name) {
     std::string in = "OfflinePlayer:" + name;
     unsigned char h[EVP_MAX_MD_SIZE];
     unsigned int len = 0;
     EVP_Digest(in.data(), in.size(), h, &len, EVP_md5(), nullptr);
-    h[6] = (h[6] & 0x0f) | 0x30;  // UUID v3
+    h[6] = (h[6] & 0x0f) | 0x30;
     h[8] = (h[8] & 0x3f) | 0x80;
     std::string out;
     char b[3];
@@ -84,8 +138,6 @@ Account loginOffline(const std::string& nick) {
     a.accessToken = "0";
     return a;
 }
-
-// ---------- Ely.by ----------
 
 static std::string errorText(const HttpResponse& r) {
     json j = json::parse(r.body, nullptr, false);
@@ -118,8 +170,6 @@ Account loginElyBy(const std::string& login, const std::string& password) {
     return a;
 }
 
-// ---------- Ely.by через сайт (OAuth2) ----------
-
 namespace {
 const char* ELY_OAUTH_TOKEN = "https://account.ely.by/api/oauth2/v1/token";
 const char* ELY_ACCOUNT_INFO = "https://account.ely.by/api/account/v1/info";
@@ -142,7 +192,6 @@ json elyTokenRequest(const std::string& body) {
     return j;
 }
 
-// Ник и UUID владельца токена
 void elyFillProfile(Account& a) {
     auto r = httpGet(ELY_ACCOUNT_INFO, {"Authorization: Bearer " + a.accessToken, "Accept: application/json"});
     json j = json::parse(r.body, nullptr, false);
@@ -152,15 +201,13 @@ void elyFillProfile(Account& a) {
     uuid.erase(std::remove(uuid.begin(), uuid.end(), '-'), uuid.end());
     a.uuid = uuid;
 }
-}  // namespace
+}
 
-// Десктопному приложению Ely.by client_secret не нужен (вместо него PKCE); для «веб-сайта» он обязателен
 bool elyOAuthConfigured() { return *kElyClientId != 0; }
 
 std::string elyRedirectUri() { return "http://127.0.0.1:" + std::to_string(kElyRedirectPort) + "/ely"; }
 
 namespace {
-// base64url без '=' (RFC 7636)
 std::string base64Url(const unsigned char* data, size_t len) {
     static const char* tbl = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     std::string out;
@@ -176,11 +223,11 @@ std::string base64Url(const unsigned char* data, size_t len) {
     if (bits > -6) out.push_back(tbl[((val << 8) >> (bits + 8)) & 0x3F]);
     return out;
 }
-}  // namespace
+}
 
 ElyPkce elyMakePkce() {
     ElyPkce p;
-    p.verifier = randomHex(32);  // 64 символа [0-9a-f] — допустимо по RFC 7636 (43..128)
+    p.verifier = randomHex(32);
     unsigned char h[EVP_MAX_MD_SIZE];
     unsigned int len = 0;
     EVP_Digest(p.verifier.data(), p.verifier.size(), h, &len, EVP_sha256(), nullptr);
@@ -218,8 +265,6 @@ Account loginElyByOAuth(const std::string& code, const std::string& codeVerifier
     return a;
 }
 
-// ---------- Microsoft ----------
-
 static json postJsonOk(const std::string& url, const json& body) {
     auto r = httpPostJson(url, body);
     if (r.status / 100 != 2) {
@@ -229,7 +274,6 @@ static json postJsonOk(const std::string& url, const json& body) {
     return json::parse(r.body);
 }
 
-// MS access token -> Xbox Live -> XSTS -> Minecraft token -> профиль
 static Account xboxChain(const std::string& msAccessToken) {
     json xbl = postJsonOk("https://user.auth.xboxlive.com/user/authenticate",
         { {"Properties",
@@ -298,12 +342,11 @@ Account loginMicrosoft(const std::string& clientId,
     auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(expires);
 
     while (std::chrono::steady_clock::now() < deadline) {
-        // спим короткими кусками, чтобы быстро реагировать на отмену
         for (int ms = 0; ms < interval * 1000; ms += 200) {
-            if (cancel && cancel->load()) throw std::runtime_error("Отменено");  // маркер отмены (= kCancelled), не переводится
+            if (cancel && cancel->load()) throw std::runtime_error("Отменено");
             std::this_thread::sleep_for(std::chrono::milliseconds(200));
         }
-        if (cancel && cancel->load()) throw std::runtime_error("Отменено");  // маркер отмены (= kCancelled), не переводится
+        if (cancel && cancel->load()) throw std::runtime_error("Отменено");
         auto tr = httpPost(std::string(MS_BASE) + "/token",
             "grant_type=" + urlEncode("urn:ietf:params:oauth:grant-type:device_code") +
             "&client_id=" + urlEncode(clientId) +
@@ -326,13 +369,10 @@ Account loginMicrosoft(const std::string& clientId,
     throw std::runtime_error(tl("Время ожидания входа истекло"));
 }
 
-// ---------- обновление токенов ----------
-
 void refreshAccount(Account& a, const std::string& msClientId) {
     if (a.type == AccType::Offline) return;
 
     if (a.type == AccType::ElyBy && a.oauth) {
-        // вход через сайт: обновляем токен по refresh_token (токен Ely.by живёт недолго)
         if (a.refreshToken.empty()) throw std::runtime_error(tl("Ely.by: сессия истекла, войдите заново (") + std::string("no refresh_token)"));
         json t;
         try {
@@ -348,7 +388,7 @@ void refreshAccount(Account& a, const std::string& msClientId) {
         a.accessToken = t["access_token"].get<std::string>();
         a.refreshToken = t.value("refresh_token", a.refreshToken);
         try {
-            elyFillProfile(a);  // ник мог поменяться
+            elyFillProfile(a);
         } catch (const std::exception&) {
         }
         return;
@@ -364,7 +404,6 @@ void refreshAccount(Account& a, const std::string& msClientId) {
         return;
     }
 
-    // Microsoft
     if (a.refreshToken.empty()) throw std::runtime_error(tl("Нет refresh_token, войдите заново"));
     auto tr = httpPost(std::string(MS_BASE) + "/token",
         "grant_type=refresh_token&client_id=" + urlEncode(msClientId) +
@@ -381,8 +420,6 @@ void refreshAccount(Account& a, const std::string& msClientId) {
     a.accessToken = fresh.accessToken;
     a.refreshToken = t.value("refresh_token", a.refreshToken);
 }
-
-// ---------- скины ----------
 
 namespace {
     std::string base64Decode(const std::string& in) {
@@ -404,7 +441,7 @@ namespace {
     }
 
     bool looksLikePng(const std::string& b) { return b.size() > 8 && b.compare(1, 3, "PNG") == 0; }
-}  // namespace
+}
 
 std::string fetchSkinPng(const Account& a) {
     try {
@@ -420,7 +457,6 @@ std::string fetchSkinPng(const Account& a) {
                 if (prop.value("name", "") != "textures") continue;
                 json tex = json::parse(base64Decode(prop.value("value", "")));
                 std::string url = tex["textures"]["SKIN"]["url"].get<std::string>();
-                // Mojang отдаёт http://textures.minecraft.net/..., берём https
                 if (url.rfind("http://", 0) == 0) url = "https://" + url.substr(7);
                 auto sk = httpGet(url);
                 return (sk.status == 200 && looksLikePng(sk.body)) ? sk.body : std::string();

@@ -10,7 +10,11 @@ A desktop launcher for **Minecraft: Java Edition** on Windows, written in C++20 
   (vanilla, **Fabric**, **Quilt**, **Forge** or **NeoForge**), memory, JVM arguments and Java. Version and loader can be
   changed later in the instance settings. Instances can be grouped, renamed and deleted.
 - **Export and import** — save an instance as a **Modrinth** pack (`.mrpack`), a **CurseForge** pack (`.zip`)
-  or a full **Slac Launcher** pack (`.slacpack`), and create instances from any of these files.
+  or a full **Slac Launcher** pack (`.slacpack`), choosing which folders go in, and create instances from any of
+  these files. A pack file can also be dragged onto the launcher window or opened with it from Explorer.
+- **Worlds** — add worlds from a folder or `.zip`, rename, copy, save as `.zip` or delete them (deleted worlds go to
+  the Recycle Bin). Each world has its own **data packs** from Modrinth.
+- **Servers** — the same list as the game's *Multiplayer* menu: add, edit, remove and reorder servers.
 - **Mods, resource packs and shaders** from **Modrinth** and **CurseForge**
   - search with icons, full descriptions and images;
   - select several at once and pick a specific version before installing;
@@ -18,13 +22,16 @@ A desktop launcher for **Minecraft: Java Edition** on Windows, written in C++20 
   - installed content: enable/disable with a checkbox, change version, update all, remove.
 - **Java** — the right Java runtime for each Minecraft version is downloaded automatically
   (Mojang runtimes), or can be installed / chosen manually per instance.
-- **Accounts** — Microsoft (device code sign-in), Ely.by and offline.
+- **Accounts** — Microsoft (device code sign-in), Ely.by (in the browser or with login and password) and offline.
+  Accounts are stored encrypted (see [Where data is stored](#where-data-is-stored)).
 - **Console** — game output is shown inside the launcher (no extra cmd window);
   it can open automatically when the game starts. The log of the last run is kept in `console.log`.
-- **Updates** — the *Updates* button checks GitHub Releases, shows the release notes and installs
-  the new version.
-- **Languages** — English, Russian and Ukrainian are built in and switch instantly.
-  Translations can also be loaded from a separate GitHub repository (see [Translations](#translations)).
+  The **Share** button uploads the log to [mclo.gs](https://mclo.gs) and copies the link.
+- **All Minecraft versions** — from the newest releases down to old betas and alphas.
+- **Updates** — the launcher checks GitHub Releases in the background on startup (or with the *Updates*
+  button), shows the release notes and installs the new version over the old one, keeping your data.
+- **Languages** — English, Russian and Ukrainian are built in and switch instantly; Polish and other
+  languages are loaded from a separate GitHub repository (see [Translations](#translations)).
 
 ## Download
 
@@ -41,6 +48,10 @@ Instances, accounts and settings are stored in the `data` folder next to `SlacLa
 If that folder is not writable (e.g. the launcher is in Program Files), `%APPDATA%\Slac\Slac Launcher`
 is used instead. The `LAUNCHER_HOME` environment variable overrides both.
 
+`data/accounts.json` is encrypted with Windows DPAPI and can only be read by the same Windows user on the same
+computer. If you move a portable copy to another PC, add your accounts again (the old file is kept as
+`accounts.json.unreadable`). Older unencrypted files are encrypted automatically on first start.
+
 ## Building from source
 
 Requirements (Windows):
@@ -48,7 +59,7 @@ Requirements (Windows):
 - Visual Studio 2022 with the C++ workload (MSVC x64)
 - Qt **6.12.1** for `msvc2022_64` (other Qt 6 versions should work too)
 - [vcpkg](https://github.com/microsoft/vcpkg) — dependencies come from `vcpkg.json`
-  (curl, openssl, nlohmann-json, libwebp)
+  (curl, openssl, nlohmann-json, libwebp, miniz)
 - CMake 3.21+ and Ninja (both ship with Visual Studio)
 
 `CMakePresets.json` expects Qt in `C:/Qt/6.12.1/msvc2022_64` and vcpkg in `C:/vcpkg` —
@@ -102,8 +113,9 @@ It builds the Release version, collects everything into `dist\SlacLauncher` and 
 The launcher version is defined in one place — `SLAC_VERSION` in [`src/updater.hpp`](src/updater.hpp).
 The installer and the CI read it from there.
 
-1. Bump `SLAC_VERSION` and push.
-2. On GitHub: **Actions → Make Release → Run workflow** (optionally add a description).
+1. Bump `SLAC_VERSION`.
+2. Write the release notes in `release-notes/<version>.md` (English) and push.
+3. On GitHub: **Actions → Make Release → Run workflow** (optionally add a description).
 
 The workflow builds the launcher, creates the tag `v<version>` and a GitHub Release with the installer
 and the portable zip. Every push also runs the **Build** workflow, whose artifacts are available in
@@ -140,17 +152,16 @@ Run `slac-cli` without arguments to see all commands.
 
 | Path | Contents |
 |---|---|
-| `src/` | core library: accounts, versions, instances, Java, mods (Modrinth / CurseForge), updates, i18n |
+| `src/` | core library: accounts, versions, instances, Java, mods (Modrinth / CurseForge), modpacks, worlds, updates, i18n |
 | `src/gui/` | Qt interface |
 | `resources/` | logo, window icon, exe icon |
-| `installer/` | Inno Setup script |
+| `installer/` | Inno Setup script and installer translations |
+| `release-notes/` | release notes for each version (used by the release workflow) |
 | `tools/` | installer and logo scripts |
 | `.github/workflows/` | CI build and release workflows |
 
 ## Known limitations
 
 - Forge and NeoForge are installed with their official installers; very old Forge versions (before 1.13) may not support automatic installation.
-- Very old Minecraft versions that need natives extracted from jars may not start.
-- Account tokens are stored unencrypted in `data/accounts.json`.
 - Microsoft sign-in needs an approved Azure application ID (`kBuiltinMsClientId` in `src/launcher.hpp`
   or *Microsoft Client ID* in the settings).

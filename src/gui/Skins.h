@@ -9,14 +9,10 @@
 #include "Common.h"
 #include "launcher.hpp"
 
-// Скины кэшируются в <data>/skins/<тип>_<uuid>.png. Если скина нет (офлайн-аккаунт,
-// нет сети), показывается круг с первой буквой ника, как раньше.
-
 inline fs::path skinCachePath(const Launcher& L, const Account& a) {
     return L.root / "skins" / (a.typeName() + "_" + a.uuid + ".png");
 }
 
-// Круглая «голова» игрока: лицо 8x8 и слой шляпы поверх, без сглаживания пикселей
 inline QPixmap facePixmap(const QImage& skin, int size) {
     if (skin.width() < 64 || skin.height() < 16) return QPixmap();
     QImage face(8, 8, QImage::Format_ARGB32);
@@ -33,7 +29,7 @@ inline QPixmap facePixmap(const QImage& skin, int size) {
     QPainterPath clip;
     clip.addRoundedRect(QRectF(0, 0, size, size), size * 0.22, size * 0.22);
     p.setClipPath(clip);
-    p.drawImage(QRect(0, 0, size, size), face);  // QImage без SmoothPixmapTransform масштабируется «квадратно»
+    p.drawImage(QRect(0, 0, size, size), face);
     return pm;
 }
 
@@ -46,8 +42,6 @@ inline QPixmap accountAvatar(const Launcher& L, const Account& a, int size) {
     return avatarPixmap(qs(a.username), accountColor(a.type), size);
 }
 
-// Качает скины тех аккаунтов, которых нет в кэше (по одной попытке на запуск программы),
-// и вызывает onChanged в потоке интерфейса, если что-то скачалось.
 inline void ensureSkins(Launcher& L, QObject* ctx, std::function<void()> onChanged) {
     static std::set<std::string> tried;
     std::vector<Account> todo;

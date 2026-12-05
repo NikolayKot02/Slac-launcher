@@ -9,8 +9,6 @@
 #include <functional>
 #include "i18n.hpp"
 
-// Выполняет work() в отдельном потоке, затем вызывает done(ошибка) в потоке интерфейса.
-// Пустая строка ошибки = успех. Если ctx к этому моменту уже удалён, done не вызывается.
 template <class Work>
 inline void runAsync(QObject* ctx, Work work, std::function<void(const QString&)> done) {
     QPointer<QObject> guard(ctx);
@@ -23,7 +21,6 @@ inline void runAsync(QObject* ctx, Work work, std::function<void(const QString&)
         } catch (...) {
             err = QString::fromUtf8(tl("Неизвестная ошибка"));
         }
-        // Проверка guard выполняется уже в потоке интерфейса, поэтому безопасна
         QMetaObject::invokeMethod(
             QCoreApplication::instance(),
             [guard, done, err]() {

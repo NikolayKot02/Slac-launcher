@@ -23,9 +23,6 @@ static const char* OS_NAME = "linux";
 static const char CP_SEP = ':';
 #endif
 
-// ---------- вспомогательное ----------
-
-// Правила Mojang: allow/disallow по ОС. Правила с features (демо, разрешение окна) не включаем.
 static bool rulesAllow(const json& rules) {
     if (!rules.is_array() || rules.empty()) return true;
     bool allowed = false;
@@ -96,7 +93,6 @@ static std::vector<std::string> buildArgs(const json& v, const std::map<std::str
     return out;
 }
 
-// "group:artifact:version[:classifier]" -> путь в maven-репозитории
 static std::string mavenPath(const std::string& name) {
     std::vector<std::string> p;
     std::stringstream ss(name);
@@ -110,7 +106,6 @@ static std::string mavenPath(const std::string& name) {
     return group + "/" + p[1] + "/" + p[2] + "/" + file;
 }
 
-// ключ для дедупликации библиотек: group:artifact[:classifier] (без версии)
 static std::string libKey(const std::string& name) {
     std::vector<std::string> p;
     std::stringstream ss(name);
@@ -124,17 +119,14 @@ struct LibFile {
     fs::path path;
     std::string url, sha1;
     long long size = 0;
-    bool native = false;               // jar с нативными DLL (LWJGL до 1.19): не в classpath, а распаковать
-    std::vector<std::string> exclude;  // что не распаковывать (обычно META-INF/)
+    bool native = false;
+    std::vector<std::string> exclude;
 };
 
 static void replaceAll(std::string& s, const std::string& from, const std::string& to) {
     for (size_t p = s.find(from); p != std::string::npos; p = s.find(from, p + to.size())) s.replace(p, from.size(), to);
 }
 
-// Библиотеки версии. Старые версии (до 1.19) хранят нативные DLL (LWJGL, jinput) в отдельных jar-ах
-// с классификатором natives-windows: их надо скачать и распаковать в папку natives. У части библиотек
-// (lwjgl-platform в 1.12 и раньше) обычного jar нет вовсе — только natives.
 static std::vector<LibFile> collectLibs(const json& v, const fs::path& libDir) {
     std::vector<LibFile> out;
     std::set<std::string> seen;
@@ -144,7 +136,6 @@ static std::vector<LibFile> collectLibs(const json& v, const fs::path& libDir) {
         if (!name.empty() && !seen.insert(libKey(name)).second) continue;
         const bool hasDownloads = lib.contains("downloads") && lib["downloads"].is_object();
 
-        // 1. нативные файлы
         std::string classifier;
         if (lib.contains("natives") && lib["natives"].is_object() && lib["natives"].contains(OS_NAME)) {
             classifier = lib["natives"][OS_NAME].get<std::string>();
@@ -175,7 +166,6 @@ static std::vector<LibFile> collectLibs(const json& v, const fs::path& libDir) {
             if (!n.path.empty()) out.push_back(n);
         }
 
-        // 2. обычный jar для classpath
         LibFile f;
         if (hasDownloads && lib["downloads"].contains("artifact")) {
             auto& a = lib["downloads"]["artifact"];
@@ -185,7 +175,7 @@ static std::vector<LibFile> collectLibs(const json& v, const fs::path& libDir) {
             f.size = a.value("size", 0LL);
         }
         else if (hasDownloads || lib.contains("natives")) {
-            continue;  // только natives (или natives для другой ОС) — обычного jar нет
+            continue;
         }
         else if (!name.empty()) {
             std::string rel = mavenPath(name);
@@ -203,7 +193,6 @@ static std::vector<LibFile> collectLibs(const json& v, const fs::path& libDir) {
     return out;
 }
 
-// Распаковывает нативные DLL из jar-ов natives-* в папку natives версии (как официальный лаунчер)
 static void extractNatives(const std::vector<LibFile>& libs, const fs::path& dir) {
     for (auto& l : libs) {
         if (!l.native || !fs::exists(l.path)) continue;
@@ -224,9 +213,6 @@ static void extractNatives(const std::vector<LibFile>& libs, const fs::path& dir
     }
 }
 
-// Очень старые версии (до 1.7.2) берут ресурсы не из assets/objects, а из папки с обычными именами файлов:
-// индекс «legacy» (virtual) — assets/virtual/legacy, индекс «pre-1.6» (map_to_resources) — <игра>/resources.
-// Возвращает папку для ${game_assets} или пустой путь, если версия новая.
 static fs::path prepareLegacyAssets(const fs::path& root, const std::string& indexId, const fs::path& gameDir) {
     const json index = readJson(root / "assets" / "indexes" / (indexId + ".json"), json::object());
     fs::path target;
@@ -247,14 +233,12 @@ static fs::path prepareLegacyAssets(const fs::path& root, const std::string& ind
     return target;
 }
 
-// ---------- Launcher ----------
-
 Launcher::Launcher(fs::path r) : root(fs::absolute(std::move(r))) {
     fs::create_directories(root);
     fs::path cfgPath = root / "config.json";
     json j = readJson(cfgPath, json::object());
     cfg.javaPath = j.value("javaPath", cfg.javaPath);
-    if (cfg.javaPath == "java") cfg.javaPath.clear();  // старое значение по умолчанию -> «автоматически»
+    if (cfg.javaPath == "java") cfg.javaPath.clear();
     cfg.msClientId = j.value("msClientId", cfg.msClientId);
     cfg.curseforgeKey = j.value("curseforgeKey", cfg.curseforgeKey);
     cfg.language = j.value("language", cfg.language);
@@ -276,14 +260,11 @@ void Launcher::ensureFile(const std::string& url, const fs::path& dst, const std
     long long size) {
     if (fs::exists(dst) && (size <= 0 || static_cast<long long>(fs::file_size(dst)) == size))
         return;
-    // файлы без адреса создаёт установщик Forge/NeoForge (пропатченный клиент) — скачать их нельзя
     if (url.empty()) {
         if (fs::exists(dst)) return;
         throw std::runtime_error(tl("Нет файла, который создаёт установщик загрузчика: ") + dst.filename().string() +
                                  tl(". Переустановите загрузчик в разделе «Версия»."));
     }
-    // Две попытки: у CDN бывают единичные сбои. Скачанные байты считаем только для успешной попытки
-    // приблизительно — для полоски прогресса точность до байта не нужна.
     for (int attempt = 0;; attempt++) {
         if (cancel_) throw std::runtime_error(kCancelled);
         try {
@@ -316,8 +297,8 @@ void Launcher::emitProgress(bool force) {
     }
     else {
         long long last = lastEmitMs_.load();
-        if (now - last < 80) return;  // не чаще ~12 раз в секунду
-        if (!lastEmitMs_.compare_exchange_strong(last, now)) return;  // кто-то другой уже отправил
+        if (now - last < 80) return;
+        if (!lastEmitMs_.compare_exchange_strong(last, now)) return;
     }
     const long long total = dlTotal_.load();
     if (total <= 0) return;
@@ -338,22 +319,20 @@ json Launcher::loadVersionJson(const std::string& id) {
     return readJson(p);
 }
 
-// Загружает JSON версии и, если есть inheritsFrom (Fabric), накладывает его на ванильный.
 json Launcher::resolve(const std::string& id) {
     json v = loadVersionJson(id);
     if (!v.contains("inheritsFrom")) {
-        v["_jar"] = id;  // из какого .jar брать клиент
+        v["_jar"] = id;
         return v;
     }
     json m = resolve(v["inheritsFrom"].get<std::string>());
     m["id"] = id;
     m["mainClass"] = v["mainClass"];
     if (v.contains("type")) m["type"] = v["type"];
-    // старый Forge (1.12 и раньше) задаёт аргументы игры целиком в minecraftArguments
     if (v.contains("minecraftArguments")) m["minecraftArguments"] = v["minecraftArguments"];
 
     json libs = json::array();
-    for (auto& l : v.value("libraries", json::array())) libs.push_back(l);  // сначала загрузчик
+    for (auto& l : v.value("libraries", json::array())) libs.push_back(l);
     for (auto& l : m.value("libraries", json::array())) libs.push_back(l);
     m["libraries"] = libs;
 
@@ -364,10 +343,6 @@ json Launcher::resolve(const std::string& id) {
     return m;
 }
 
-// Forge / NeoForge: скачиваем официальный установщик и запускаем его в режиме «установить клиент»
-// в папку данных лаунчера (у неё та же структура, что у .minecraft: versions/, libraries/).
-// Установщик сам скачивает библиотеки и собирает пропатченный клиент, а потом кладёт
-// versions/<id>/<id>.json, который мы запускаем так же, как Fabric (через inheritsFrom).
 void Launcher::installForgeLike(Instance& inst) {
     const bool neo = inst.loader == "neoforge";
     const std::string title = neo ? "NeoForge" : "Forge";
@@ -383,7 +358,6 @@ void Launcher::installForgeLike(Instance& inst) {
         if (lv.empty() && !list.empty()) lv = list.front().version;
         if (lv.empty()) throw std::runtime_error(title + tl(" не поддерживает версию ") + inst.mcVersion);
     }
-    // полная версия в maven и id версии, который создаст установщик
     const std::string full = neo ? lv : inst.mcVersion + "-" + lv;
     const std::string url = neo ? "https://maven.neoforged.net/releases/net/neoforged/neoforge/" + full + "/neoforge-" + full +
                                       "-installer.jar"
@@ -401,30 +375,24 @@ void Launcher::installForgeLike(Instance& inst) {
     std::string id = findInstalled();
     if (id.empty()) {
         cancel_ = false;
-        // 1) ванильная версия целиком (клиент, библиотеки, ресурсы) — установщику нужен клиент
         {
             json vanilla = resolve(inst.mcVersion);
             std::vector<fs::path> libs;
             installAll(vanilla, libs);
         }
-        // 2) установщик
         const fs::path installer = root / "cache" / "installers" / (std::string(neo ? "neoforge-" : "forge-") + full + "-installer.jar");
         if (!fs::exists(installer)) {
             report(tl("Скачиваю установщик ") + title + "...");
             downloadFile(url, installer, {}, &cancel_);
         }
-        // установщик проверяет, что папка похожа на папку официального лаунчера
         if (!fs::exists(root / "launcher_profiles.json")) writeFile(root / "launcher_profiles.json", "{\"profiles\":{}}\n");
 
-        // 3) Java той версии Minecraft, под которую ставим (для старых — Java 8, для новых — 17/21/25)
         std::string java = resolveJava(inst, loadVersionJson(inst.mcVersion));
         {
-            // консольная java.exe вместо javaw.exe — чтобы видеть вывод установщика
             fs::path jp(java);
             if (jp.filename() == "javaw.exe" && fs::exists(jp.parent_path() / "java.exe")) java = (jp.parent_path() / "java.exe").string();
         }
 
-        // 4) запуск: --installClient (Forge и NeoForge), у части версий NeoForge — --install-client
         std::vector<std::string> tail;
         auto onLine = [&](const std::string& line) {
             if (line.empty()) return;
@@ -439,7 +407,6 @@ void Launcher::installForgeLike(Instance& inst) {
             code = runProcess({java, "-jar", installer.string(), flag, root.string()}, root, &cancel_, onLine);
             if (cancel_) throw std::runtime_error(kCancelled);
             if (code == 0) break;
-            // неизвестный ключ — пробуем другой вариант написания, иначе это настоящая ошибка
             bool unknownOption = false;
             for (auto& l : tail)
                 if (l.find("UnrecognizedOption") != std::string::npos || l.find("not a recognized option") != std::string::npos)
@@ -526,7 +493,7 @@ Instance Launcher::createInstance(const std::string& name, const std::string& mc
     if (fs::exists(i.dir / "instance.json"))
         throw std::runtime_error(tl("Сборка '") + name + tl("' уже существует"));
 
-    loadVersionJson(mc);  // проверит версию и скачает JSON
+    loadVersionJson(mc);
     if (loader == "vanilla") i.versionId = mc;
     else if (loader == "fabric" || loader == "quilt") installFabricLike(i);
     else if (loader == "forge" || loader == "neoforge") installForgeLike(i);
@@ -546,7 +513,7 @@ Instance Launcher::createAndInstall(const std::string& name, const std::string& 
     }
     catch (...) {
         std::error_code ec;
-        fs::remove_all(i.dir, ec);  // не оставляем полусозданную сборку
+        fs::remove_all(i.dir, ec);
         throw;
     }
     return i;
@@ -559,7 +526,7 @@ Instance Launcher::prepareVersion(const Instance& inst, const std::string& mc,
     n.mcVersion = mc;
     n.loader = loader;
     n.loaderVersion = loader == "vanilla" ? std::string() : loaderVersion;
-    loadVersionJson(mc);  // проверит версию и скачает JSON
+    loadVersionJson(mc);
     if (loader == "vanilla") n.versionId = mc;
     else if (loader == "fabric" || loader == "quilt") installFabricLike(n);
     else if (loader == "forge" || loader == "neoforge") installForgeLike(n);
@@ -619,8 +586,6 @@ fs::path Launcher::ensureAuthlib() {
     return p;
 }
 
-// ---------- установка файлов ----------
-
 namespace {
 struct Need {
     std::string url;
@@ -632,10 +597,8 @@ struct Need {
 bool needsDownload(const Need& n) {
     return !(fs::exists(n.path) && (n.size <= 0 || static_cast<long long>(fs::file_size(n.path)) == n.size));
 }
-}  // namespace
+}
 
-// Скачивает клиент, библиотеки и ассеты. Сначала считает, сколько всего байт нужно докачать,
-// чтобы показывать общий процент. Если всё уже на диске, прогресс не показывается вообще.
 void Launcher::installAll(const json& v, std::vector<fs::path>& libPaths) {
     struct Scope {
         std::function<void()> f;
@@ -643,24 +606,21 @@ void Launcher::installAll(const json& v, std::vector<fs::path>& libPaths) {
     } scope{ [this] {
         dlDone_ = 0;
         dlTotal_ = 0;
-        if (onProgress) onProgress(0, 0, "");  // сигнал «загрузка закончена»
+        if (onProgress) onProgress(0, 0, "");
     } };
 
-    // 1. клиент
     const std::string jar = v["_jar"].get<std::string>();
     auto& c = v["downloads"]["client"];
     std::vector<Need> client{ { c["url"].get<std::string>(),
                                 root / "versions" / jar / (jar + ".jar"),
                                 c.value("sha1", ""), c.value("size", 0LL) } };
 
-    // 2. библиотеки
     std::vector<Need> libNeeds;
     for (auto& l : collectLibs(v, root / "libraries")) {
         libNeeds.push_back({ l.url, l.path, l.sha1, l.size });
-        if (!l.native) libPaths.push_back(l.path);  // natives не в classpath — их распаковывает play()
+        if (!l.native) libPaths.push_back(l.path);
     }
 
-    // 3. ассеты (сам индекс маленький, качаем его без процентов)
     auto& ai = v["assetIndex"];
     const std::string aid = ai["id"].get<std::string>();
     fs::path idx = root / "assets" / "indexes" / (aid + ".json");
@@ -676,7 +636,6 @@ void Launcher::installAll(const json& v, std::vector<fs::path>& libPaths) {
                                root / "assets" / "objects" / pre / h, h, o.value("size", 0LL) });
     }
 
-    // общий объём
     long long total = 0;
     for (auto* group : { &client, &libNeeds, &assetNeeds })
         for (auto& n : *group)
@@ -715,8 +674,6 @@ void Launcher::installAll(const json& v, std::vector<fs::path>& libPaths) {
     emitProgress(true);
 }
 
-// ---------- запуск ----------
-
 int Launcher::play(const Instance& inst, Account& acc) {
     cancel_ = false;
     stopGame_ = false;
@@ -729,8 +686,6 @@ int Launcher::play(const Instance& inst, Account& acc) {
 
     std::string jar = v["_jar"].get<std::string>();
     fs::path clientJar = root / "versions" / jar / (jar + ".jar");
-    // Forge / NeoForge ищут клиент как versions/<id>/<id>.jar (и исключают его по имени из модулей),
-    // поэтому, как официальный лаунчер, кладём копию ванильного клиента в папку их версии
     if ((inst.loader == "forge" || inst.loader == "neoforge") && jar != inst.versionId) {
         const fs::path own = root / "versions" / inst.versionId / (inst.versionId + ".jar");
         std::error_code ec;
@@ -780,7 +735,7 @@ int Launcher::play(const Instance& inst, Account& acc) {
 
     const std::string java = resolveJava(inst, v);
     std::vector<std::string> cmd = { java, "-Xmx" + std::to_string(inst.memoryMb) + "M" };
-    if (onGameOutput)  // вывод идёт в лаунчер — просим Java писать в UTF-8
+    if (onGameOutput)
         for (const char* a : {"-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
                               "-Dsun.stdout.encoding=UTF-8", "-Dsun.stderr.encoding=UTF-8"})
             cmd.push_back(a);
@@ -793,7 +748,6 @@ int Launcher::play(const Instance& inst, Account& acc) {
 
     std::cout << tl("Запуск ") << inst.name << tl(" как ") << acc.username << " (" << acc.typeName()
         << ")\n";
-    // Лог консоли: в окно лаунчера и в файл <сборка>/console.log
     std::ofstream logFile(inst.dir / "console.log", std::ios::binary | std::ios::trunc);
     auto emit = [&](const std::string& line) {
         if (logFile) logFile << line << '\n';
@@ -811,8 +765,6 @@ int Launcher::play(const Instance& inst, Account& acc) {
                    : tl("[Slac] Игра завершилась с кодом ") + std::to_string(code));
     return code;
 }
-
-// ---------- Java (рантаймы Mojang, как в официальном лаунчере и Prism) ----------
 
 namespace {
 const char* kJavaAll =
@@ -852,7 +804,6 @@ fs::path javaRelExe() {
 #endif
 }
 
-// "21.0.7" -> 21, "1.8.0_51" -> 8, "8u51-..." -> 8
 int javaMajor(const std::string& v) {
     std::string s = v.rfind("1.", 0) == 0 ? v.substr(2) : v;
     int n = 0;
@@ -871,7 +822,7 @@ json javaPlatformEntry() {
     if (!all.contains(plat)) throw std::runtime_error(tl("Mojang не выпускает Java для этой системы (") + plat + ")");
     return all[plat];
 }
-}  // namespace
+}
 
 fs::path Launcher::javaExe(const std::string& component) const { return root / "java" / component / javaRelExe(); }
 
@@ -952,7 +903,6 @@ fs::path Launcher::installJavaImpl(const std::string& component) {
     std::vector<Need> needs;
     std::vector<fs::path> executables;
     for (auto& [rel, f] : manifest["files"].items()) {
-        // пути из манифеста — только внутрь папки рантайма
         if (rel.find("..") != std::string::npos || (!rel.empty() && (rel[0] == '/' || rel[0] == '\\'))) continue;
         const fs::path p = dir / fs::path(rel);
         const std::string type = f.value("type", "");
@@ -1025,7 +975,6 @@ std::string Launcher::resolveJava(const Instance& inst, const json& v) {
     if (!inst.javaPath.empty()) return inst.javaPath;
     if (!cfg.javaPath.empty()) return cfg.javaPath;
 
-    // автоматически: рантайм, который указан в JSON версии Minecraft
     std::string comp = "jre-legacy";
     if (v.contains("javaVersion") && v["javaVersion"].is_object())
         comp = v["javaVersion"].value("component", comp);

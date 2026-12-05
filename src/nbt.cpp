@@ -124,7 +124,7 @@ void writePayload(std::string& out, const Nbt& t) {
             break;
     }
 }
-}  // namespace
+}
 
 Nbt* Nbt::find(const std::string& name) {
     for (auto& [n, v] : items)
@@ -181,13 +181,13 @@ std::string gzipDecompress(const std::string& data) {
         throw std::runtime_error("gzip: bad header");
     const auto flags = static_cast<unsigned char>(data[3]);
     size_t p = 10;
-    if (flags & 4) {  // FEXTRA
+    if (flags & 4) {
         const size_t xlen = static_cast<unsigned char>(data[p]) | (static_cast<unsigned char>(data[p + 1]) << 8);
         p += 2 + xlen;
     }
-    if (flags & 8) p = data.find('\0', p) + 1;   // FNAME
-    if (flags & 16) p = data.find('\0', p) + 1;  // FCOMMENT
-    if (flags & 2) p += 2;                       // FHCRC
+    if (flags & 8) p = data.find('\0', p) + 1;
+    if (flags & 16) p = data.find('\0', p) + 1;
+    if (flags & 2) p += 2;
     if (p == 0 || p >= data.size()) throw std::runtime_error("gzip: bad header");
     size_t outLen = 0;
     void* out = tinfl_decompress_mem_to_heap(data.data() + p, data.size() - p, &outLen, 0);

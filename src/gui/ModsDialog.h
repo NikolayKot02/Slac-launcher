@@ -19,14 +19,11 @@ class QPushButton;
 class QStackedWidget;
 class QTextBrowser;
 
-// Каталог Modrinth и CurseForge (моды, ресурспаки или шейдеры): поиск, подробности о моде, выбор нескольких модов
-// и установка вместе с обязательными зависимостями.
 class ModsDialog : public QDialog {
     Q_OBJECT
 public:
     ModsDialog(Launcher& launcher, const Instance& instance, ContentType type = ContentType::Mod,
                QWidget* parent = nullptr);
-    // true, если что-то было установлено
     bool changed() const { return changed_; }
 
 protected:
@@ -56,14 +53,14 @@ private:
     ModSource source_ = ModSource::Modrinth;
     bool changed_ = false;
     std::vector<ModProject> results_;
-    std::vector<QLabel*> rowIcons_;                     // иконка в строке списка для results_[i]
-    std::map<std::string, ModProject> selected_;        // выбранные для установки (ключ -> мод)
+    std::vector<QLabel*> rowIcons_;
+    std::map<std::string, ModProject> selected_;
     std::set<std::string> installedKeys_;
-    std::map<std::string, ModDetails> details_;         // кэш подробностей
+    std::map<std::string, ModDetails> details_;
     std::map<std::string, std::string> detailsErrors_;
-    std::map<std::string, std::vector<ModVersion>> versions_;  // версии под сборку (ключ проекта)
+    std::map<std::string, std::vector<ModVersion>> versions_;
     std::map<std::string, std::string> versionErrors_;
-    std::map<std::string, std::string> chosenVersion_;        // выбранная вручную версия (ключ -> id)
+    std::map<std::string, std::string> chosenVersion_;
     void loadVersions(const ModProject& p);
     void fillVersionBox();
     int token_ = 0;

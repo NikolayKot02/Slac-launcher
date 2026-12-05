@@ -37,8 +37,6 @@ const std::unordered_map<std::string_view, const Entry*>& index() {
     return map;
 }
 
-// Перевод, загруженный из файла (репозиторий переводов). Важнее встроенной таблицы.
-// Старые версии не удаляются: tl() отдаёт указатели на их строки, они должны жить до конца программы.
 struct Overlay {
     std::string lang;
     std::unordered_map<std::string, std::string> map;
@@ -55,7 +53,7 @@ bool validCode(const std::string& c) {
             return false;
     return true;
 }
-}  // namespace
+}
 
 void setLanguage(const std::string& code) { g_lang = validCode(code) ? code : "ru"; }
 
@@ -93,12 +91,10 @@ const char* tl(const char* ru) { return tl(ru, g_lang); }
 
 const char* tl(const char* ru, const std::string& lang) {
     if (!ru) return ru;
-    // 1) перевод из репозитория переводов
     if (const Overlay* o = g_overlay.load(); o && o->lang == lang) {
         auto it = o->map.find(ru);
         if (it != o->map.end() && !it->second.empty()) return it->second.c_str();
     }
-    // 2) встроенная таблица (en, uk)
     if (lang != "en" && lang != "uk") return ru;
     auto it = index().find(ru);
     if (it == index().end()) return ru;

@@ -37,7 +37,7 @@ QString cleanFileName(QString s) {
         if (bad.contains(c)) c = '_';
     return s.trimmed().isEmpty() ? QStringLiteral("pack") : s.trimmed();
 }
-}  // namespace
+}
 
 ExportDialog::ExportDialog(Launcher& launcher, const Instance& instance, QWidget* parent)
     : QDialog(parent), L(launcher), inst_(instance) {
@@ -53,7 +53,6 @@ ExportDialog::ExportDialog(Launcher& launcher, const Instance& instance, QWidget
                               "muted"));
     root->addSpacing(6);
 
-    // формат
     root->addWidget(makeLabel(T("Формат"), "muted"));
     format_ = new QButtonGroup(this);
     struct F { const char* title; const char* hint; };
@@ -74,7 +73,6 @@ ExportDialog::ExportDialog(Launcher& launcher, const Instance& instance, QWidget
     format_->button(0)->setChecked(true);
     root->addSpacing(4);
 
-    // данные сборки
     auto* grid = new QHBoxLayout;
     auto field = [&](const QString& label, QLineEdit*& edit, const QString& value, int stretch) {
         auto* v = new QVBoxLayout;
@@ -90,7 +88,6 @@ ExportDialog::ExportDialog(Launcher& launcher, const Instance& instance, QWidget
     root->addLayout(grid);
     root->addSpacing(4);
 
-    // что включить: дерево папок и файлов сборки с галочками
     root->addWidget(makeLabel(T("Что включить в экспорт"), "muted"));
     auto* treeHint = makeLabel(T("Снимите галочки с папок и файлов, которые не нужно экспортировать. Папку можно раскрыть стрелкой. "
                                  "Логи, скриншоты и отчёты о вылетах не экспортируются никогда."),
@@ -104,7 +101,6 @@ ExportDialog::ExportDialog(Launcher& launcher, const Instance& instance, QWidget
     root->addWidget(tree_, 1);
     fillTree(nullptr, QString(), Qt::Checked);
     connect(tree_, &QTreeWidget::itemExpanded, this, [this](QTreeWidgetItem* it) {
-        // папки раскрываются лениво: при первом раскрытии вместо заглушки — содержимое
         if (it->childCount() == 1 && it->child(0)->data(0, Qt::UserRole).toString().isEmpty()) {
             delete it->takeChild(0);
             const Qt::CheckState st = it->checkState(0) == Qt::Unchecked ? Qt::Unchecked : Qt::Checked;
@@ -135,8 +131,6 @@ ExportDialog::ExportDialog(Launcher& launcher, const Instance& instance, QWidget
     connect(exportBtn_, &QPushButton::clicked, this, [this] { run(); });
 }
 
-// Окно «Сохранить как»: открывается в последней папке экспорта (сначала — Рабочий стол),
-// имя файла — название сборки с расширением формата. Пусто — пользователь передумал.
 QString ExportDialog::askSavePath() {
     const PackFormat f = formatOf(format_->checkedId());
     const QString ext = QString::fromLatin1(packExtension(f));
@@ -155,7 +149,7 @@ QString ExportDialog::askSavePath() {
 
 void ExportDialog::run() {
     if (busy_) return;
-    const QString path = askSavePath();  // Windows сам спросит, заменить ли существующий файл
+    const QString path = askSavePath();
     if (path.isEmpty()) return;
     PackExportOptions opt;
     opt.format = formatOf(format_->checkedId());
@@ -163,7 +157,6 @@ void ExportDialog::run() {
     opt.name = ss(name_->text().trimmed());
     opt.version = ss(version_->text().trimmed());
     opt.author = ss(author_->text().trimmed());
-    // миры решает дерево (папка saves по умолчанию снята), поэтому здесь saves не отбрасываем
     opt.includeWorlds = true;
     for (int i = 0; i < tree_->topLevelItemCount(); i++) collectExcluded(tree_->topLevelItem(i), opt.exclude);
     busy_ = true;
@@ -202,17 +195,15 @@ void ExportDialog::run() {
         });
 }
 
-// Добавляет в дерево содержимое папки rel (пусто — корень .minecraft). Папкам ставится заглушка,
-// чтобы у них была стрелка, а настоящее содержимое подгружается при раскрытии.
 void ExportDialog::fillTree(QTreeWidgetItem* parent, const QString& rel, Qt::CheckState state) {
     const fs::path dir = inst_.gameDir() / fs::path(rel.toStdWString());
     std::error_code ec;
     if (!fs::exists(dir, ec)) return;
-    std::vector<std::pair<QString, bool>> entries;  // имя, папка
+    std::vector<std::pair<QString, bool>> entries;
     for (auto& e : fs::directory_iterator(dir, fs::directory_options::skip_permission_denied, ec))
         entries.push_back({QString::fromStdWString(e.path().filename().wstring()), e.is_directory(ec)});
     std::sort(entries.begin(), entries.end(), [](const auto& a, const auto& b) {
-        if (a.second != b.second) return a.second;  // сначала папки
+        if (a.second != b.second) return a.second;
         return a.first.compare(b.first, Qt::CaseInsensitive) < 0;
     });
     const QIcon dirIcon = style()->standardIcon(QStyle::SP_DirIcon);
@@ -227,19 +218,17 @@ void ExportDialog::fillTree(QTreeWidgetItem* parent, const QString& rel, Qt::Che
         Qt::ItemFlags fl = it->flags() | Qt::ItemIsUserCheckable;
         if (isDir) fl |= Qt::ItemIsAutoTristate;
         it->setFlags(fl);
-        // миры по умолчанию не экспортируются
         it->setCheckState(0, (rel.isEmpty() && name == "saves") ? Qt::Unchecked : state);
         if (isDir) {
             fs::directory_iterator inside(dir / fs::path(name.toStdWString()), ec);
-            if (!ec && inside != fs::directory_iterator()) new QTreeWidgetItem(it);  // заглушка для стрелки
+            if (!ec && inside != fs::directory_iterator()) new QTreeWidgetItem(it);
         }
     }
 }
 
-// Снятые галочки -> пути исключений. Частично отмеченная папка — смотрим внутрь.
 void ExportDialog::collectExcluded(QTreeWidgetItem* item, std::vector<std::string>& out) const {
     const QString path = item->data(0, Qt::UserRole).toString();
-    if (path.isEmpty()) return;  // заглушка
+    if (path.isEmpty()) return;
     const Qt::CheckState st = item->checkState(0);
     if (st == Qt::Unchecked) {
         out.push_back(ss(path));

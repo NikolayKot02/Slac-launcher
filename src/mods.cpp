@@ -33,7 +33,6 @@ bool endsWith(const std::string& s, const std::string& suf) {
     return s.size() >= suf.size() && s.compare(s.size() - suf.size(), suf.size(), suf) == 0;
 }
 
-// Имя файла из API: отрезаем любые пути, чтобы файл не записался за пределы папки
 std::string safeFileName(const std::string& name) {
     std::string n = name;
     auto slash = n.find_last_of("/\\");
@@ -66,7 +65,6 @@ std::string encodeSpaces(const std::string& url) {
     return out;
 }
 
-// ---------- индекс (папка/.slac-mods.json: ключ проекта -> имя файла) ----------
 std::mutex g_indexMutex;
 fs::path indexPath(const Instance& inst, ContentType t) { return contentDir(inst, t) / ".slac-mods.json"; }
 
@@ -85,7 +83,6 @@ void rememberInstalled(const Instance& inst, ContentType t, const std::string& k
     writeJson(indexPath(inst, t), idx);
 }
 
-// Скачивает файл в папку и проверяет SHA1. Возвращает false, если файл уже был.
 bool downloadInto(const fs::path& dir, const std::string& url, const std::string& fileName,
                   const std::string& sha1, const std::function<void(const std::string&)>& log) {
     fs::path dst = dir / u8path(fileName);
@@ -102,7 +99,6 @@ bool downloadInto(const fs::path& dir, const std::string& url, const std::string
     return true;
 }
 
-// ================= Modrinth =================
 const char* mrProjectType(ContentType t) {
     switch (t) {
         case ContentType::Mod: return "mod";
@@ -114,7 +110,7 @@ const char* mrProjectType(ContentType t) {
 }
 
 std::vector<std::string> mrLoaders(const Instance& inst) {
-    if (inst.loader == "quilt") return {"quilt", "fabric"};  // Quilt запускает и Fabric-моды
+    if (inst.loader == "quilt") return {"quilt", "fabric"};
     return {inst.loader};
 }
 
@@ -166,7 +162,6 @@ std::vector<ModProject> mrSearch(ContentType type, const Instance& inst, const s
     return out;
 }
 
-// Самая свежая версия проекта под сборку (null, если нет). Релизы предпочтительнее бет.
 json mrBestVersion(const Instance& inst, ContentType type, const std::string& project) {
     std::string url = std::string(MR_API) + "/project/" + urlEncode(project) +
                       "/version?game_versions=" + urlEncode(json::array({inst.mcVersion}).dump());
@@ -182,7 +177,6 @@ json mrBestVersion(const Instance& inst, ContentType type, const std::string& pr
     return versions[0];
 }
 
-// Конкретная версия по id
 json mrVersion(const std::string& versionId) {
     auto r = httpGet(std::string(MR_API) + "/version/" + urlEncode(versionId));
     if (r.status != 200) throw std::runtime_error("Modrinth: HTTP " + std::to_string(r.status));
@@ -257,14 +251,13 @@ void mrInstall(ContentType type, const Instance& inst, const std::string& projec
     downloadInto(contentDir(inst, type), str(file, "url"), fileName, sha1, log);
     rememberInstalled(inst, type, "modrinth:" + pid, fileName);
 
-    if (type != ContentType::Mod) return;  // зависимости ресурспаков/шейдеров — обычно моды, не трогаем
+    if (type != ContentType::Mod) return;
     for (auto& dep : mrRequiredDeps(ver)) {
         if (visited.count("modrinth:" + dep)) continue;
         mrInstall(type, inst, dep, visited, log);
     }
 }
 
-// ================= CurseForge =================
 int cfClass(ContentType t) {
     switch (t) {
         case ContentType::Mod: return 6;
@@ -308,9 +301,7 @@ json cfModsByIds(const std::vector<std::string>& ids, const ModApi& api) {
         .value("data", json::array());
 }
 
-// Типы загрузчиков CurseForge: 4 = Fabric, 5 = Quilt
 std::vector<int> cfLoaders(const Instance& inst) {
-    // modLoaderType CurseForge: 1 — Forge, 4 — Fabric, 5 — Quilt, 6 — NeoForge
     if (inst.loader == "quilt") return {5, 4};
     if (inst.loader == "forge") return {1};
     if (inst.loader == "neoforge") return {6};
@@ -349,7 +340,6 @@ std::vector<ModProject> cfSearch(ContentType type, const Instance& inst, const s
                        "&classId=" + std::to_string(cfClass(type)) +
                        "&gameVersion=" + urlEncode(inst.mcVersion) +
                        "&sortField=2&sortOrder=desc&pageSize=40";
-    // Для Quilt ищем Fabric-моды: их больше, и Quilt их запускает
     if (type == ContentType::Mod) path += "&modLoaderType=" + std::to_string(cfLoaders(inst).back());
     if (!query.empty()) path += "&searchFilter=" + urlEncode(query);
     json j = cfGet(path, api);
@@ -358,7 +348,6 @@ std::vector<ModProject> cfSearch(ContentType type, const Instance& inst, const s
     return out;
 }
 
-// Файлы мода под сборку, самые свежие первыми
 json cfFiles(const Instance& inst, ContentType type, const std::string& modId, const ModApi& api) {
     std::vector<int> loaders = type == ContentType::Mod ? cfLoaders(inst) : std::vector<int>{0};
     for (int loader : loaders) {
@@ -377,20 +366,20 @@ json cfFiles(const Instance& inst, ContentType type, const std::string& modId, c
 json cfBestFile(const json& files) {
     if (!files.is_array() || files.empty()) return nullptr;
     for (auto& f : files)
-        if (f.value("releaseType", 1) == 1) return f;  // 1 = release
+        if (f.value("releaseType", 1) == 1) return f;
     return files[0];
 }
 
 std::vector<std::string> cfRequiredDeps(const json& file) {
     std::vector<std::string> ids;
     for (auto& d : file.value("dependencies", json::array()))
-        if (d.value("relationType", 0) == 3) ids.push_back(str(d, "modId"));  // 3 = обязательная
+        if (d.value("relationType", 0) == 3) ids.push_back(str(d, "modId"));
     return ids;
 }
 
 std::string cfSha1(const json& file) {
     for (auto& h : file.value("hashes", json::array()))
-        if (h.value("algo", 0) == 1) return str(h, "value");  // 1 = SHA1
+        if (h.value("algo", 0) == 1) return str(h, "value");
     return {};
 }
 
@@ -441,9 +430,7 @@ void cfInstall(ContentType type, const Instance& inst, const std::string& modId,
     if (type != ContentType::Mod) return;
     for (auto& dep : cfRequiredDeps(file)) cfInstall(type, inst, dep, api, visited, log);
 }
-}  // namespace
-
-// ================= общий интерфейс =================
+}
 
 const char* modSourceName(ModSource s) { return s == ModSource::CurseForge ? "CurseForge" : "Modrinth"; }
 
@@ -493,8 +480,6 @@ std::set<std::string> installedModKeys(const Instance& inst, ContentType type) {
     return keys;
 }
 
-// ---------- установленное ----------
-
 std::string InstalledItem::baseName() const {
     return endsWith(fileName, kDisabled) ? fileName.substr(0, fileName.size() - kDisabled.size()) : fileName;
 }
@@ -511,7 +496,7 @@ std::vector<InstalledItem> scanInstalled(const Instance& inst, ContentType type)
         if (it.fileName.empty() || it.fileName[0] == '.') continue;
         it.isDir = e.is_directory(ec);
         if (it.isDir) {
-            if (type == ContentType::Mod) continue;  // папки в mods — не моды
+            if (type == ContentType::Mod) continue;
         } else {
             std::string lower = it.fileName;
             std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -536,7 +521,6 @@ std::vector<InstalledItem> scanInstalled(const Instance& inst, ContentType type)
 void identifyInstalled(const Instance& inst, ContentType type, std::vector<InstalledItem>& items, const ModApi& api) {
     const fs::path dir = contentDir(inst, type);
 
-    // 1) Modrinth: поиск версии по SHA1 файла
     std::vector<std::string> hashes(items.size());
     parallelFor(items.size(), 4, [&](size_t i) {
         if (items[i].isDir) return;
@@ -585,7 +569,6 @@ void identifyInstalled(const Instance& inst, ContentType type, std::vector<Insta
     } catch (...) {
     }
 
-    // 2) CurseForge: файлы, которые лаунчер ставил сам (есть в индексе)
     if (api.curseforgeKey.empty()) return;
     try {
         std::map<std::string, std::string> fileToCf;
@@ -630,7 +613,7 @@ int checkUpdates(const Instance& inst, ContentType type, std::vector<InstalledIt
             if (it.source == ModSource::Modrinth) {
                 json v = mrBestVersion(inst, type, it.projectId);
                 if (v.is_null() || str(v, "id") == it.versionId) return;
-                if (!it.versionDate.empty() && str(v, "date_published") <= it.versionDate) return;  // не откатываемся
+                if (!it.versionDate.empty() && str(v, "date_published") <= it.versionDate) return;
                 json f = mrPrimaryFile(v);
                 it.newVersion = str(v, "version_number");
                 it.newUrl = str(f, "url");
@@ -642,7 +625,7 @@ int checkUpdates(const Instance& inst, ContentType type, std::vector<InstalledIt
                 if (best.is_null() || best["downloadUrl"].is_null()) return;
                 const std::string bestName = str(best, "fileName");
                 if (bestName == it.baseName()) return;
-                for (auto& f : files)  // текущий файл новее «лучшего» — не откатываемся
+                for (auto& f : files)
                     if (str(f, "fileName") == it.baseName() && str(f, "fileDate") >= str(best, "fileDate")) return;
                 it.newVersion = str(best, "displayName");
                 it.newUrl = encodeSpaces(str(best, "downloadUrl"));
@@ -720,8 +703,6 @@ std::string fetchCachedImage(const fs::path& cacheDir, const std::string& url) {
         return {};
     }
 }
-
-// ================= версии проекта =================
 
 std::vector<ModVersion> listModVersions(ModSource src, ContentType type, const Instance& inst,
                                         const std::string& projectId, const ModApi& api) {

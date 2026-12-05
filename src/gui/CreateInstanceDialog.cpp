@@ -45,7 +45,7 @@ QString dateLabel(const std::string& iso) {
     const QDate d = QDate::fromString(qs(iso).left(10), Qt::ISODate);
     return d.isValid() ? d.toString("dd.MM.yyyy") : QString();
 }
-}  // namespace
+}
 
 CreateInstanceDialog::CreateInstanceDialog(Launcher& launcher, QWidget* parent)
     : QDialog(parent), L(launcher) {
@@ -57,7 +57,6 @@ CreateInstanceDialog::CreateInstanceDialog(Launcher& launcher, QWidget* parent)
     outer->setContentsMargins(26, 22, 26, 20);
     outer->setSpacing(12);
 
-    // ---------- вкладки: новая сборка / импорт ----------
     auto* tabs = new QHBoxLayout;
     tabs->setSpacing(6);
     auto* tabNew = new QPushButton(T("Новая сборка"));
@@ -82,7 +81,6 @@ CreateInstanceDialog::CreateInstanceDialog(Launcher& launcher, QWidget* parent)
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(12);
 
-    // ---------- имя и группа ----------
     auto* form = new QGridLayout;
     form->setHorizontalSpacing(14);
     form->setVerticalSpacing(10);
@@ -106,7 +104,6 @@ CreateInstanceDialog::CreateInstanceDialog(Launcher& launcher, QWidget* parent)
     root->addLayout(form);
     root->addWidget(makeSeparator());
 
-    // ---------- версия Minecraft ----------
     root->addWidget(makeLabel(T("Версия Minecraft"), "h2"));
     auto* mid = new QHBoxLayout;
     mid->setSpacing(16);
@@ -150,7 +147,6 @@ CreateInstanceDialog::CreateInstanceDialog(Launcher& launcher, QWidget* parent)
     root->addLayout(mid, 3);
     root->addWidget(makeSeparator());
 
-    // ---------- загрузчик модов ----------
     auto* low = new QHBoxLayout;
     low->setSpacing(16);
     auto* lowLeft = new QVBoxLayout;
@@ -212,7 +208,6 @@ CreateInstanceDialog::CreateInstanceDialog(Launcher& launcher, QWidget* parent)
     tabGroup_ = tabGroup;
     connect(tabGroup, &QButtonGroup::idClicked, this, [this](int id) { setMode(id); });
 
-    // ---------- низ ----------
     auto* bottom = new QHBoxLayout;
     statusLabel_ = makeLabel("", "small");
     progress_ = new QProgressBar;
@@ -231,7 +226,6 @@ CreateInstanceDialog::CreateInstanceDialog(Launcher& launcher, QWidget* parent)
     bottom->addWidget(okBtn_);
     outer->addLayout(bottom);
 
-    // ---------- сигналы ----------
     connect(nameEdit_, &QLineEdit::textEdited, this, [this] { nameEdited_ = true; });
     connect(verTree_, &QTreeWidget::currentItemChanged, this, [this] { onVersionChanged(); });
     connect(verSearch_, &QLineEdit::textChanged, this, [this] { fillVersions(); });
@@ -248,8 +242,6 @@ CreateInstanceDialog::CreateInstanceDialog(Launcher& launcher, QWidget* parent)
 
     loadMcVersions();
 }
-
-// ---------------------------------------------------------------------------
 
 QString CreateInstanceDialog::selectedMc() const {
     auto* it = verTree_->currentItem();
@@ -277,9 +269,6 @@ void CreateInstanceDialog::setBusy(bool busy, const QString& text) {
     progress_->setVisible(busy);
     statusLabel_->setText(text);
 }
-
-// ---------------------------------------------------------------------------
-// Версии Minecraft
 
 void CreateInstanceDialog::loadMcVersions() {
     setBusy(true, T("Загружаю список версий..."));
@@ -346,9 +335,6 @@ void CreateInstanceDialog::onVersionChanged() {
     if (!selectedLoader().isEmpty()) loadLoaderVersions();
 }
 
-// ---------------------------------------------------------------------------
-// Загрузчик модов
-
 void CreateInstanceDialog::onLoaderChanged() {
     if (selectedLoader().isEmpty()) {
         loaderMsg_->setText(T("Не выбран загрузчик модов."));
@@ -373,7 +359,7 @@ void CreateInstanceDialog::loadLoaderVersions() {
     runAsync(
         this, [res, loader, mc]() { *res = fetchLoaderVersions(ss(loader), ss(mc)); },
         [this, res, token, loader, mc](const QString& err) {
-            if (token != loaderToken_) return;  // пришёл устаревший ответ
+            if (token != loaderToken_) return;
             if (!err.isEmpty()) {
                 loaderMsg_->setText(err);
                 return;
@@ -411,8 +397,6 @@ void CreateInstanceDialog::fillLoaderVersions() {
     loaderStack_->setCurrentIndex(1);
 }
 
-// ---------------------------------------------------------------------------
-
 void CreateInstanceDialog::submit() {
     if (modeStack_->currentIndex() == 1) {
         submitImport();
@@ -443,8 +427,6 @@ void CreateInstanceDialog::submit() {
         return;
     }
 
-    // Создаём сборку и сразу скачиваем версию (клиент, библиотеки, ресурсы, загрузчик).
-    // Пока идёт загрузка, поверх появляется окно с процентами (см. MainWindow::onProgress).
     installing_ = true;
     setBusy(true, T("Создаю сборку и скачиваю версию..."));
     runAsync(
@@ -471,7 +453,7 @@ void CreateInstanceDialog::submit() {
 }
 
 void CreateInstanceDialog::reject() {
-    if (installing_) {  // Esc / «Отмена» во время загрузки = отменить загрузку
+    if (installing_) {
         L.cancelDownload();
         *importCancel_ = true;
         statusLabel_->setText(T("Отменяю..."));
@@ -479,9 +461,6 @@ void CreateInstanceDialog::reject() {
     }
     QDialog::reject();
 }
-
-// ---------------------------------------------------------------------------
-// Импорт: сборка из файла Modrinth (.mrpack), CurseForge (.zip) или Slac Launcher (.slacpack)
 
 QWidget* CreateInstanceDialog::buildImportPage() {
     auto* page = new QWidget;
@@ -530,7 +509,6 @@ QWidget* CreateInstanceDialog::buildImportPage() {
     return page;
 }
 
-// Читает описание сборки из файла и подставляет название
 void CreateInstanceDialog::readImportFile() {
     const QString path = importPath_->text().trimmed();
     if (path.isEmpty()) {
@@ -589,7 +567,6 @@ void CreateInstanceDialog::submitImport() {
     };
     auto res = std::make_shared<PackImportResult>();
     auto cancel = importCancel_;
-    // окно с процентами, как при скачивании: «Импорт сборки», скорость, сколько осталось, «Отмена»
     QPointer<ProgressDialog> progressDlg = new ProgressDialog(this);
     progressDlg->setTitle(T("Импорт сборки"));
     connect(progressDlg, &ProgressDialog::cancelRequested, this, [this] {
@@ -616,7 +593,7 @@ void CreateInstanceDialog::submitImport() {
         },
         [this, res, name, progressDlg](const QString& err) {
             if (progressDlg) {
-                progressDlg->hide();  // hide, а не close: close считался бы отменой
+                progressDlg->hide();
                 progressDlg->deleteLater();
             }
             installing_ = false;
@@ -643,7 +620,6 @@ void CreateInstanceDialog::submitImport() {
         });
 }
 
-// 0 — новая сборка, 1 — импорт
 void CreateInstanceDialog::setMode(int id) {
     if (auto* b = tabGroup_->button(id)) b->setChecked(true);
     modeStack_->setCurrentIndex(id);
@@ -651,7 +627,6 @@ void CreateInstanceDialog::setMode(int id) {
     setWindowTitle(id == 1 ? T("Импорт сборки") : T("Новая сборка"));
 }
 
-// Открыть сразу вкладку «Импорт» с выбранным файлом (перетащили файл в лаунчер или открыли через него)
 void CreateInstanceDialog::startImport(const QString& file) {
     setMode(1);
     importPath_->setText(QDir::toNativeSeparators(file));

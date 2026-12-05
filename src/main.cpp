@@ -58,7 +58,6 @@ int main(int argc, char** argv) {
         return 0;
     }
 
-    // Выгрузка встроенных переводов в файлы для репозитория переводов
     if (a[0] == "translations" && a.size() >= 3 && a[1] == "export") {
         try {
             exportTranslations(fs::u8path(a[2]));
@@ -69,7 +68,6 @@ int main(int argc, char** argv) {
             return 1;
         }
     }
-    // Дописать новые ключи в существующую папку репозитория переводов
     if (a[0] == "translations" && a.size() >= 3 && a[1] == "update") {
         try {
             for (const auto& u : updateTranslationFiles(fs::u8path(a[2]))) {
@@ -88,7 +86,6 @@ int main(int argc, char** argv) {
     try {
         const char* home = std::getenv("LAUNCHER_HOME");
         Launcher L(home ? home : "data");
-        // Проценты загрузки в консоли
         L.onProgress = [](long long done, long long total, const std::string& stage) {
             if (total <= 0) return;
             std::cout << "\r" << stage << ": " << (done * 100 / total) << "%   " << std::flush;
@@ -140,7 +137,6 @@ int main(int argc, char** argv) {
             return code;
 
         } else if (a[0] == "export" && a.size() >= 4) {
-            // export <сборка> <mrpack|curseforge|slac> <файл> [--worlds]
             const auto inst = L.getInstance(a[1]);
             PackExportOptions opt;
             opt.format = a[2] == "curseforge" ? PackFormat::CurseForge : a[2] == "slac" ? PackFormat::Slac : PackFormat::Modrinth;
@@ -149,7 +145,6 @@ int main(int argc, char** argv) {
             const auto r = exportPack(inst, opt, ModApi{L.curseforgeKey()}, [](const std::string& s) { std::cout << s << "\n"; });
             std::cout << "OK: " << r.linked << " linked, " << r.bundled << " bundled -> " << a[3] << "\n";
         } else if (a[0] == "import" && a.size() >= 2) {
-            // import <файл> [имя]
             const fs::path file = fs::u8path(a[1]);
             const PackInfo info = readPackInfo(file);
             const std::string name = a.size() >= 3 ? a[2] : (info.name.empty() ? file.stem().string() : info.name);

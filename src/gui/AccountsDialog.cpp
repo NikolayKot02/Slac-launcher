@@ -28,9 +28,6 @@
 #include "Common.h"
 #include "Skins.h"
 
-// ---------------------------------------------------------------------------
-// Выбор основного аккаунта хранится в настройках пользователя (QSettings)
-
 static QString accountKey(const Account& a) { return a.typeName().c_str() + QString(":") + qs(a.uuid); }
 
 int selectedAccountIndex(Launcher& L) {
@@ -47,8 +44,6 @@ void setSelectedAccount(Launcher& L, int index) {
     QSettings s("Slac", "SlacLauncher");
     s.setValue("account", accountKey(L.accounts.accounts[static_cast<size_t>(index)]));
 }
-
-// ---------------------------------------------------------------------------
 
 namespace {
 
@@ -79,7 +74,6 @@ namespace {
         return w;
     }
 
-    // Небольшое диалоговое окно с заголовком, подсказкой и рядом кнопок внизу
     struct SmallDialog {
         QDialog* dlg;
         QVBoxLayout* body;
@@ -107,9 +101,7 @@ namespace {
         }
     };
 
-}  // namespace
-
-// ---------------------------------------------------------------------------
+}
 
 AccountsDialog::AccountsDialog(Launcher& launcher, QWidget* parent) : QDialog(parent), L(launcher) {
     setWindowTitle(T("Аккаунты"));
@@ -123,7 +115,6 @@ AccountsDialog::AccountsDialog(Launcher& launcher, QWidget* parent) : QDialog(pa
     root->addWidget(makeLabel(T("Аккаунты"), "title"));
     root->addWidget(makeLabel(T("Выберите аккаунт, под которым запускается игра, или добавьте новый."), "muted"));
 
-    // кнопки добавления
     auto* add = new QHBoxLayout;
     add->setSpacing(8);
     auto* bMs = new QPushButton(T("+  Войти через Microsoft"));
@@ -131,7 +122,6 @@ AccountsDialog::AccountsDialog(Launcher& launcher, QWidget* parent) : QDialog(pa
     auto* bOffline = new QPushButton(T("+  Офлайн"));
     auto* bEly = new QPushButton("+  Ely.by");
     if (L.msClientId().empty()) {
-        // Client ID ещё нет (Mojang должен одобрить приложение) — кнопка серая, без ошибок
         bMs->setText(T("Microsoft  —  скоро"));
         bMs->setProperty("variant", "");
         bMs->setEnabled(false);
@@ -174,7 +164,6 @@ AccountsDialog::AccountsDialog(Launcher& launcher, QWidget* parent) : QDialog(pa
         });
 
     reload();
-    // подтягиваем скины для голов; после загрузки обновляем список
     ensureSkins(L, this, [this] { reload(); });
 }
 
@@ -213,9 +202,9 @@ void AccountsDialog::addOrReplace(const Account& a) {
         pos = static_cast<int>(L.accounts.accounts.size()) - 1;
     }
     L.accounts.save();
-    setSelectedAccount(L, pos);  // новый аккаунт сразу становится основным
+    setSelectedAccount(L, pos);
     reload();
-    ensureSkins(L, this, [this] { reload(); });  // скин нового аккаунта
+    ensureSkins(L, this, [this] { reload(); });
 }
 
 void AccountsDialog::makePrimary() {
@@ -237,9 +226,6 @@ void AccountsDialog::removeSelected() {
     L.accounts.save();
     reload();
 }
-
-// ---------------------------------------------------------------------------
-// Офлайн
 
 void AccountsDialog::addOffline() {
     SmallDialog sd(this, T("Офлайн-аккаунт"),
@@ -265,9 +251,6 @@ void AccountsDialog::addOffline() {
     delete sd.dlg;
 }
 
-// ---------------------------------------------------------------------------
-// Ely.by
-
 void AccountsDialog::addEly() {
     const bool web = elyOAuthConfigured();
     SmallDialog sd(this, T("Аккаунт Ely.by"),
@@ -276,7 +259,6 @@ void AccountsDialog::addEly() {
             : T("Войдите логином (или e-mail) и паролем от Ely.by. Если включена двухфакторная "
                 "защита, введите пароль в формате  пароль:код."));
 
-    // ---- вход через сайт (OAuth2) ----
     QPushButton* browserBtn = nullptr;
     QLabel* webStatus = nullptr;
     QPushButton* passwordLink = nullptr;
@@ -323,7 +305,7 @@ void AccountsDialog::addEly() {
     ok->setProperty("variant", "primary");
     sd.buttons->addWidget(cancel);
     sd.buttons->addWidget(ok);
-    ok->setVisible(!web);  // кнопка нужна только для входа по паролю
+    ok->setVisible(!web);
 
     auto result = std::make_shared<Account>();
     QDialog* dlg = sd.dlg;
@@ -336,9 +318,8 @@ void AccountsDialog::addEly() {
             login->setFocus();
         });
 
-        // Локальный адрес 127.0.0.1:25595, на который Ely.by вернёт браузер после входа
         const QString state = qs(randomHex(16));
-        const ElyPkce pkce = elyMakePkce();  // одна пара на это окно входа
+        const ElyPkce pkce = elyMakePkce();
         auto servers = std::make_shared<std::vector<QTcpServer*>>();
         auto stopServers = [servers] {
             for (auto* s : *servers) s->close();
@@ -352,7 +333,6 @@ void AccountsDialog::addEly() {
                 [dlg, error, progress, browserBtn, webStatus](const QString& err) {
                     progress->hide();
                     browserBtn->setEnabled(true);
-                    // вернуть окно лаунчера на передний план (из браузера)
                     dlg->raise();
                     dlg->activateWindow();
                     QApplication::alert(dlg);
@@ -369,9 +349,8 @@ void AccountsDialog::addEly() {
             while (QTcpSocket* sock = server->nextPendingConnection()) {
                 connect(sock, &QTcpSocket::readyRead, dlg, [sock, state, stopServers, finish, webStatus, error] {
                     const QByteArray req = sock->peek(8192);
-                    if (!req.contains("\r\n")) return;  // ждём первую строку запроса
+                    if (!req.contains("\r\n")) return;
                     sock->readAll();
-                    // "GET /ely?code=...&state=... HTTP/1.1"
                     const QList<QByteArray> parts = req.left(req.indexOf("\r\n")).split(' ');
                     const QUrl url(QStringLiteral("http://localhost") + QString::fromLatin1(parts.size() > 1 ? parts[1] : QByteArray("/")));
                     const QUrlQuery q(url);
@@ -385,9 +364,9 @@ void AccountsDialog::addEly() {
                                                  : T("Вернитесь в Slac Launcher и попробуйте ещё раз.");
                     const QByteArray html =
                         QString("<!doctype html><html><head><meta charset=\"utf-8\"><title>Slac Launcher</title>"
-                                "<style>body{background:#12141c;color:#ebeff8;font-family:Segoe UI,Arial,sans-serif;"
+                                "<style>body{background:#0d0f15;color:#eef1f8;font-family:Segoe UI,Arial,sans-serif;"
                                 "display:flex;align-items:center;justify-content:center;height:100vh;margin:0}"
-                                "div{background:#1b1f2b;border:1px solid #2c3246;border-radius:16px;padding:36px 48px;"
+                                "div{background:#151821;border:1px solid #252a39;border-radius:18px;padding:36px 48px;"
                                 "text-align:center}h1{margin:0 0 10px;font-size:26px}p{color:#aab4cb;margin:0}</style>"
                                 "</head><body><div><h1>%1</h1><p>%2</p></div></body></html>")
                             .arg(title.toHtmlEscaped(), text.toHtmlEscaped())
@@ -396,7 +375,7 @@ void AccountsDialog::addEly() {
                                 "Content-Type: text/html; charset=utf-8\r\nConnection: close\r\nContent-Length: " +
                                 QByteArray::number(html.size()) + "\r\n\r\n" + html);
                     sock->disconnectFromHost();
-                    if (!ours) return;  // например /favicon.ico
+                    if (!ours) return;
 
                     if (success) {
                         stopServers();
@@ -416,7 +395,7 @@ void AccountsDialog::addEly() {
             if (servers->empty() || !std::any_of(servers->begin(), servers->end(), [](QTcpServer* s) { return s->isListening(); })) {
                 for (auto* s : *servers) s->deleteLater();
                 servers->clear();
-                for (const QHostAddress& addr : {QHostAddress(QHostAddress::LocalHost)}) {  // 127.0.0.1
+                for (const QHostAddress& addr : {QHostAddress(QHostAddress::LocalHost)}) {
                     auto* s = new QTcpServer(dlg);
                     if (s->listen(addr, static_cast<quint16>(kElyRedirectPort))) {
                         connect(s, &QTcpServer::newConnection, dlg, [s, onConnection] { onConnection(s); });
@@ -470,10 +449,6 @@ void AccountsDialog::addEly() {
     delete dlg;
 }
 
-// ---------------------------------------------------------------------------
-// Microsoft (device code flow). Окно как в Prism Launcher: код, одна кнопка
-// «Копировать код и открыть страницу», таймер действия кода, отмена.
-
 void AccountsDialog::addMicrosoft() {
     const std::string clientId = L.msClientId();
     if (clientId.empty()) {
@@ -525,7 +500,6 @@ void AccountsDialog::addMicrosoft() {
     auto remaining = std::make_shared<int>(0);
     QPointer<QDialog> guard(dlg);
 
-    // обратный отсчёт: сколько ещё действует код
     auto* timer = new QTimer(dlg);
     timer->setInterval(1000);
     connect(timer, &QTimer::timeout, dlg, [remaining, expiry] {
@@ -540,7 +514,6 @@ void AccountsDialog::addMicrosoft() {
         QDesktopServices::openUrl(QUrl(*urlState));
         });
     connect(cancel, &QPushButton::clicked, dlg, &QDialog::reject);
-    // любое закрытие окна прекращает ожидание входа в фоновом потоке
     connect(dlg, &QDialog::finished, dlg, [cancelFlag] { *cancelFlag = true; });
 
     runAsync(
@@ -566,7 +539,7 @@ void AccountsDialog::addMicrosoft() {
                             copyOpen->setEnabled(true);
                             timer->start();
                             QApplication::clipboard()->setText(qcode);
-                            QDesktopServices::openUrl(QUrl(qurl));  // сразу открываем страницу в браузере
+                            QDesktopServices::openUrl(QUrl(qurl));
                         },
                         Qt::QueuedConnection);
                 },
