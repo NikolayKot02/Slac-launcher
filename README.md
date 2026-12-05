@@ -165,3 +165,6 @@ Run `slac-cli` without arguments to see all commands.
 - Forge and NeoForge are installed with their official installers; very old Forge versions (before 1.13) may not support automatic installation.
 - Microsoft sign-in needs an approved Azure application ID (`kBuiltinMsClientId` in `src/launcher.hpp`
   or *Microsoft Client ID* in the settings).
+
+
+## I`m using cloude code for gui
